@@ -2,7 +2,7 @@ namespace SpaceBattle.Game;
 
 public readonly record struct Position(int X, int Y);
 
-public sealed class Ship(Position position, Position velocity)
+public sealed class Ship(Position position, Position velocity) : IMovable
 {
     public Position Position { get; private set; } = position;
     public Position Velocity { get; } = velocity;

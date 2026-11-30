@@ -1,7 +1,7 @@
 // Generated from Adapter.txt. Do not edit.
 namespace SpaceBattle.Game.Generated;
 
-public sealed class {{Action}}Adapter(Ship ship) : {{Role}}
+public sealed class {{Action}}Adapter({{Role}} ship) : {{Role}}
 {
     public void {{Method}}() => ship.{{Method}}();
 }

@@ -150,6 +150,21 @@ public class BattleMatchTests
     }
 
     [Fact]
+    public void FriendlyCollisionDoesNotCauseDamage()
+    {
+        var rules = Rules with { TeamSize = 2, Width = 9, Height = 5 };
+        var game = new BattleMatch(["A1", "A2"], ["B1", "B2"], rules, _ => new(4, 0));
+        Act(game, "A1", PlayerAction.TurnRight);
+        Act(game, "A1", PlayerAction.Move);
+        var fuel = State(game, "A1").Fuel;
+        Act(game, "A1", PlayerAction.Move);
+        Assert.Equal(100, State(game, "A1").Hull);
+        Assert.Equal(100, State(game, "A2").Hull);
+        Assert.Equal(fuel, State(game, "A1").Fuel);
+        Assert.Equal(new Cell(1, 2), State(game, "A1").Position);
+    }
+
+    [Fact]
     public void RespawnIsImmediateEvenWhenSpawnIsOccupied()
     {
         var rules = Rules with { Width = 5, MeteorInterval = 5, MeteorRadius = 0 };
@@ -164,6 +179,59 @@ public class BattleMatchTests
         Assert.Equal(1, State(game, "B").Deaths);
         Assert.Equal(State(game, "B").Spawn, State(game, "B").Position);
         Assert.Equal(State(game, "A").Position, State(game, "B").Position);
+    }
+
+    [Fact]
+    public void ErrorDuringTickStopsMatchToAvoidRepeatingPartialChanges()
+    {
+        var game = New(Rules with { MeteorInterval = 1 }, _ => new Cell(-1, -1));
+        game.Submit("A", PlayerAction.Move);
+        Assert.Throws<InvalidOperationException>(() => game.Tick());
+        Assert.True(game.Faulted);
+        Assert.Throws<InvalidOperationException>(() => game.Tick());
+        Assert.Throws<InvalidOperationException>(() => game.Submit("A", PlayerAction.Move));
+    }
+
+    [Fact]
+    public void EnemyCollisionAppliesConfiguredDamageToBothAndScoresBothDeaths()
+    {
+        var game = New(Rules with { Width = 5, Duration = 3 });
+        Act(game, "A", PlayerAction.Move);
+        Act(game, "B", PlayerAction.Move);
+        Assert.Equal(1, State(game, "A").Deaths);
+        Assert.Equal(1, State(game, "B").Deaths);
+        Assert.Equal(1, State(game, "A").Kills);
+        Assert.Equal(1, State(game, "B").Kills);
+        game.Tick();
+        Assert.Equal(1, game.Result!.ScoreA);
+        Assert.Equal(1, game.Result.ScoreB);
+        Assert.Null(game.Result.Winner);
+    }
+
+    [Fact]
+    public void CollisionDamageCanBeChangedWithoutChangingMovementCode()
+    {
+        var game = New(Rules with { Width = 5, CollisionDamage = 35 });
+        Act(game, "A", PlayerAction.Move);
+        Act(game, "B", PlayerAction.Move);
+        Assert.Equal(65, State(game, "A").Hull);
+        Assert.Equal(65, State(game, "B").Hull);
+        Assert.Equal(0, State(game, "A").Deaths);
+        Assert.Equal(0, State(game, "B").Deaths);
+    }
+
+    [Fact]
+    public void TwoMatchesRunGeneratedMovementInTheirOwnScope()
+    {
+        var first = New(Rules with { FuelPerMove = 2 });
+        var second = New(Rules with { FuelPerMove = 5 });
+        Act(first, "A", PlayerAction.Move);
+        Assert.Equal(new Cell(2, 1), State(first, "A").Position);
+        Assert.Equal(48, State(first, "A").Fuel);
+        Assert.Equal(new Cell(1, 1), State(second, "A").Position);
+        Act(second, "A", PlayerAction.Move);
+        Assert.Equal(45, State(second, "A").Fuel);
+        Assert.Equal(48, State(first, "A").Fuel);
     }
 
     private static IReadOnlyList<GameEvent> ActAndRead(BattleMatch game, string id, PlayerAction action)

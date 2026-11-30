@@ -3,5 +3,5 @@ namespace SpaceBattle.Game.Generated;
 
 public static class {{Action}}Registration
 {
-    public static ICommand Create(Ship ship) => new {{Action}}Command(new {{Action}}Adapter(ship));
+    public static ICommand Create({{Role}} ship) => new {{Action}}Command(new {{Action}}Adapter(ship));
 }

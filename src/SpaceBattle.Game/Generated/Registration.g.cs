@@ -3,5 +3,5 @@ namespace SpaceBattle.Game.Generated;
 
 public static class MoveRegistration
 {
-    public static ICommand Create(Ship ship) => new MoveCommand(new MoveAdapter(ship));
+    public static ICommand Create(IMovable ship) => new MoveCommand(new MoveAdapter(ship));
 }

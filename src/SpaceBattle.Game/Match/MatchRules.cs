@@ -12,6 +12,7 @@ public sealed record MatchRules
     public int MaxAmmo { get; init; } = 10;
     public int FuelPerMove { get; init; } = 2;
     public int TorpedoDamage { get; init; } = 100;
+    public int? CollisionDamage { get; init; } // null: максимум прочности
     public int DeliverySeconds { get; init; } = 6;
     public int DeliveryCooldown { get; init; } = 20;
     public int MeteorInterval { get; init; } = 10;
@@ -20,7 +21,7 @@ public sealed record MatchRules
     public void Validate()
     {
         if (Duration < 1 || TeamSize < 1 || Width < 5 || Height < TeamSize || MaxHull < 1 ||
-            MaxFuel < 1 || MaxAmmo < 1 || FuelPerMove < 1 || TorpedoDamage < 0 ||
+            MaxFuel < 1 || MaxAmmo < 1 || FuelPerMove < 1 || TorpedoDamage < 0 || CollisionDamage < 0 ||
             DeliverySeconds < 1 || DeliveryCooldown < 0 ||
             MeteorInterval < 1 || MeteorRadius < 0)
             throw new ArgumentOutOfRangeException(nameof(MatchRules), "Некорректные настройки матча.");
