@@ -1,0 +1,35 @@
+name: Sprint 1 checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Restore
+        run: dotnet restore SpaceBattle.sln
+      - name: Generate real command bindings
+        run: dotnet run --project src/SpaceBattle.CodeGen --no-restore -- templates src/SpaceBattle.Game/Generated codegen/actions.json
+      - name: Verify generated sources are current
+        shell: bash
+        run: |
+          git diff --exit-code -- src/SpaceBattle.Game/Generated
+          test -z "$(git ls-files --others --exclude-standard -- src/SpaceBattle.Game/Generated)"
+      - name: Build and test with coverage
+        run: dotnet test SpaceBattle.sln --no-restore --collect:"XPlat Code Coverage" --results-directory TestResults
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: TestResults/**/coverage.cobertura.xml
+          if-no-files-found: warn
