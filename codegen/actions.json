@@ -1,0 +1,6 @@
+{
+  "actions": [
+    { "name": "Move", "role": "IMovable", "method": "Move" },
+    { "name": "TurnRight", "role": "ITurnRight", "method": "TurnRight" }
+  ]
+}

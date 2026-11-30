@@ -8,16 +8,17 @@ namespace SpaceBattle.Tests;
 public sealed class GenerationTests
 {
     private static string Templates => Path.Combine(AppContext.BaseDirectory, "templates");
+    private static string Specification => Path.Combine(AppContext.BaseDirectory, "codegen", "actions.json");
 
     [Fact]
     public void GeneratesThreeDifferentFilesWithoutPlaceholders()
     {
-        var result = new CodeGenerator().Generate(Templates);
-        Assert.Equal(new[] { "Adapter.g.cs", "Command.g.cs", "Registration.g.cs" }, result.Keys.Order().ToArray());
+        var result = new CodeGenerator().Generate(Templates, Specification);
+        Assert.Equal(new[] { "Move.Adapter.g.cs", "Move.Command.g.cs", "Move.Registration.g.cs", "TurnRight.Adapter.g.cs", "TurnRight.Command.g.cs", "TurnRight.Registration.g.cs" }, result.Keys.Order().ToArray());
         Assert.All(result.Values, content => Assert.DoesNotContain("{{", content));
-        Assert.Contains("class MoveAdapter", result["Adapter.g.cs"]);
-        Assert.Contains("class MoveCommand", result["Command.g.cs"]);
-        Assert.Contains("class MoveRegistration", result["Registration.g.cs"]);
+        Assert.Contains("class MoveAdapter", result["Move.Adapter.g.cs"]);
+        Assert.Contains("class MoveCommand", result["Move.Command.g.cs"]);
+        Assert.Contains("class MoveRegistration", result["Move.Registration.g.cs"]);
     }
 
     [Fact]
@@ -37,9 +38,9 @@ public sealed class GenerationTests
         try
         {
             var generator = new CodeGenerator();
-            generator.Write(Templates, temp);
+            generator.Write(Templates, temp, Specification);
             var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../"));
-            foreach (var (name, content) in generator.Generate(Templates))
+            foreach (var (name, content) in generator.Generate(Templates, Specification))
             {
                 Assert.Equal(content, File.ReadAllText(Path.Combine(temp, name)));
                 Assert.Equal(content, File.ReadAllText(Path.Combine(root, "src/SpaceBattle.Game/Generated", name)));
@@ -56,7 +57,7 @@ public sealed class GenerationTests
         Directory.CreateDirectory(temp);
         try
         {
-            Assert.Throws<FileNotFoundException>(() => new CodeGenerator().Write(temp, output));
+            Assert.Throws<FileNotFoundException>(() => new CodeGenerator().Write(temp, output, Specification));
             Assert.False(Directory.Exists(output));
         }
         finally { Directory.Delete(temp, true); }
@@ -73,7 +74,7 @@ public sealed class GenerationTests
             foreach (var name in new[] { "Adapter", "Command", "Registration" })
                 File.Copy(Path.Combine(Templates, name + ".txt"), Path.Combine(temp, name + ".txt"));
             File.AppendAllText(Path.Combine(temp, "Command.txt"), "{{Unknown}}");
-            Assert.Throws<InvalidDataException>(() => new CodeGenerator().Write(temp, output));
+            Assert.Throws<InvalidDataException>(() => new CodeGenerator().Write(temp, output, Specification));
             Assert.False(Directory.Exists(output));
         }
         finally { Directory.Delete(temp, true); }
@@ -84,7 +85,7 @@ public sealed class GenerationTests
     [InlineData(" ")]
     public void EmptyPathsAreRejected(string path)
     {
-        Assert.Throws<ArgumentException>(() => new CodeGenerator().Generate(path));
-        Assert.Throws<ArgumentException>(() => new CodeGenerator().Write(Templates, path));
+        Assert.Throws<ArgumentException>(() => new CodeGenerator().Generate(path, Specification));
+        Assert.Throws<ArgumentException>(() => new CodeGenerator().Write(Templates, path, Specification));
     }
 }

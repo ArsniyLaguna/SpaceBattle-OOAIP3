@@ -7,6 +7,8 @@ internal sealed class MatchActionFactory(Scope scope)
 {
     private sealed class MoveTarget(MovementService movement, MatchShip ship) : IMovable
     { public void Move() => movement.Move(ship); }
+    private sealed class TurnRightTarget(MatchWorld world, MatchShip ship) : ITurnRight
+    { public void TurnRight() { ship.Turn(); world.Log("turn", ship); } }
     private sealed class CallbackCommand(Action action) : ICommand
     { public void Execute() => action(); }
 
@@ -17,7 +19,7 @@ internal sealed class MatchActionFactory(Scope scope)
         return action switch
         {
             PlayerAction.Move => scope.Resolve<Func<IMovable, ICommand>>("command.move")(new MoveTarget(scope.Resolve<MovementService>("movement"), ship)),
-            PlayerAction.TurnRight => new CallbackCommand(() => { ship.Turn(); world.Log("turn", ship); }),
+            PlayerAction.TurnRight => scope.Resolve<Func<ITurnRight, ICommand>>("command.turn-right")(new TurnRightTarget(world, ship)),
             PlayerAction.TurnLeft => new CallbackCommand(() => { ship.TurnLeft(); world.Log("turn", ship); }),
             PlayerAction.Fire => new CallbackCommand(() => projectiles.Fire(ship)),
             PlayerAction.RequestSupply => new CallbackCommand(() => { if (ship.RequestSupply(world.Elapsed)) world.Log("supply-requested", ship); }),
@@ -28,6 +30,7 @@ internal sealed class MatchActionFactory(Scope scope)
     {
         var shared = new Scope();
         shared.Register<Func<IMovable, ICommand>>("command.move", MoveRegistration.Create);
+        shared.Register<Func<ITurnRight, ICommand>>("command.turn-right", TurnRightRegistration.Create);
         shared.Seal();
         return shared;
     }

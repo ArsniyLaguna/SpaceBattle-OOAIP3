@@ -1,17 +1,19 @@
+using System.Text.Json;
 using SpaceBattle.CodeGen;
 
-if (args.Length != 2)
+if (args.Length is < 2 or > 3)
 {
-    Console.Error.WriteLine("Использование: CodeGen <папка шаблонов> <папка результата>");
+    Console.Error.WriteLine("Использование: CodeGen <папка шаблонов> <папка результата> [путь к спецификации]");
     return 1;
 }
 try
 {
-    new CodeGenerator().Write(args[0], args[1]);
-    Console.WriteLine("Созданы адаптер, команда и регистрация движения.");
+    var specification = args.Length == 3 ? args[2] : Path.Combine("codegen", "actions.json");
+    new CodeGenerator().Write(args[0], args[1], specification);
+    Console.WriteLine("Исходники действий созданы по шаблонам и спецификации.");
     return 0;
 }
-catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or JsonException or InvalidDataException)
 {
     Console.Error.WriteLine($"Ошибка генерации: {error.Message}");
     return 1;
