@@ -1,0 +1,7 @@
+// Generated from Registration.txt. Do not edit.
+namespace SpaceBattle.Game.Generated;
+
+public static class {{Action}}Registration
+{
+    public static ICommand Create(Ship ship) => new {{Action}}Command(new {{Action}}Adapter(ship));
+}
