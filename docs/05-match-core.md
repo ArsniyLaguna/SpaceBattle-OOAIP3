@@ -17,7 +17,7 @@
 ```sh
 dotnet run --project src/SpaceBattle.Demo
 # необязательно указать путь для результата:
-dotnet run --project src/SpaceBattle.Demo -- /tmp/match-result.json
+dotnet run --project src/SpaceBattle.Demo -- config/match.json /tmp/match-result.json
 ```
 
 В одном проверенном запуске: 120 игровых секунд, 10 игроков, счёт A 248 : 246 B; число очков каждой команды проверено по смертям противников. Значения зависят от демонстрационной стратегии и не являются утверждённым балансом.

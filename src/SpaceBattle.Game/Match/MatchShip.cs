@@ -12,7 +12,7 @@ internal sealed class MatchShip
     public int Team { get; }
     public Cell Spawn { get; }
     public Cell Position { get; set; }
-    public Direction Direction { get; private set; }
+    public double HeadingDegrees { get; private set; }
     public int Hull { get; private set; }
     public int Fuel { get; private set; }
     public int Ammo { get; private set; }
@@ -21,8 +21,9 @@ internal sealed class MatchShip
     public int? DeliveryAt { get; private set; }
     public int SupplyReadyAt { get; private set; }
 
-    public PlayerState State() => new(Player, Team, Position, Spawn, Direction, Hull, Fuel, Ammo, Kills, Deaths, DeliveryAt, SupplyReadyAt);
-    public void Turn() => Direction = (Direction)(((int)Direction + 1) % 4);
+    public PlayerState State() => new(Player, Team, Position, Spawn, HeadingDegrees, Hull, Fuel, Ammo, Kills, Deaths, DeliveryAt, SupplyReadyAt);
+    public void Turn() => HeadingDegrees = (HeadingDegrees + _rules.TurnDegrees) % 360;
+    public void TurnLeft() => HeadingDegrees = (HeadingDegrees - _rules.TurnDegrees + 360) % 360;
     public bool SpendFuel()
     {
         if (Fuel < _rules.FuelPerMove) return false;
@@ -31,8 +32,8 @@ internal sealed class MatchShip
     }
     public bool Fire()
     {
-        if (Ammo == 0) return false;
-        Ammo--;
+        if (Ammo < _rules.AmmoPerShot) return false;
+        Ammo -= _rules.AmmoPerShot;
         return true;
     }
     public bool RequestSupply(int time)
@@ -65,9 +66,9 @@ internal sealed class MatchShip
     public void Respawn()
     {
         Position = Spawn;
-        Direction = Team == 0 ? Direction.East : Direction.West;
-        Hull = _rules.MaxHull; // предварительное правило
-        Fuel = _rules.MaxFuel / 2;
-        Ammo = _rules.MaxAmmo / 2;
+        HeadingDegrees = ((Team == 0 ? _rules.TeamAInitialHeadingDegrees : _rules.TeamBInitialHeadingDegrees) % 360 + 360) % 360;
+        Hull = (int)Math.Floor(_rules.MaxHull * _rules.InitialHullFraction);
+        Fuel = (int)Math.Floor(_rules.MaxFuel * _rules.InitialFuelFraction);
+        Ammo = (int)Math.Floor(_rules.MaxAmmo * _rules.InitialAmmoFraction);
     }
 }

@@ -8,7 +8,7 @@ public sealed class BattleMatch
     private readonly MeteorService _meteors;
     private readonly MatchActionFactory _actions;
     private readonly Func<int, Cell> _meteorPosition;
-    private readonly Dictionary<string, PlayerAction> _orders = new(StringComparer.Ordinal);
+    private readonly List<(string Player, PlayerAction Action)> _orders = [];
 
     public BattleMatch(IReadOnlyList<string> teamA, IReadOnlyList<string> teamB, MatchRules rules,
         Func<int, Cell> meteorPosition, IEnumerable<Cell>? obstacles = null)
@@ -35,8 +35,8 @@ public sealed class BattleMatch
         for (var i = 0; i < rules.TeamSize; i++)
         {
             var row = (int)(((2L * i + 1) * rules.Height) / (2L * rules.TeamSize));
-            _world.AddShip(teamA[i], 0, new Cell(1, row));
-            _world.AddShip(teamB[i], 1, new Cell(rules.Width - 2, row));
+            _world.AddShip(teamA[i], 0, rules.TeamASpawnPoints?[i] ?? new Cell(rules.SpawnInset, row));
+            _world.AddShip(teamB[i], 1, rules.TeamBSpawnPoints?[i] ?? new Cell(rules.Width - 1 - rules.SpawnInset, row));
         }
     }
     public int Elapsed => _world.Elapsed;
@@ -51,7 +51,9 @@ public sealed class BattleMatch
         if (Result is not null || Faulted) throw new InvalidOperationException("Матч завершён или остановлен из-за ошибки.");
         if (!_world.Ships.ContainsKey(player)) throw new KeyNotFoundException("Игрок не участвует в матче.");
         if (!Enum.IsDefined(action)) throw new ArgumentOutOfRangeException(nameof(action));
-        if (!_orders.TryAdd(player, action)) throw new InvalidOperationException("Игрок уже отправил команду на этот такт.");
+        if (_orders.Count(order => order.Player == player) >= _world.Rules.MaxActionsPerPlayerPerTick)
+            throw new InvalidOperationException("Достигнут лимит команд игрока на такт.");
+        _orders.Add((player, action));
     }
     public IReadOnlyList<GameEvent> Tick()
     {
@@ -59,7 +61,7 @@ public sealed class BattleMatch
         try
         {
             _world.ClearEvents();
-            var macro = new MacroCommand(_orders.Select(order => _actions.Create(_world.Ships[order.Key], order.Value)));
+            var macro = new MacroCommand(_orders.Select(order => _actions.Create(_world.Ships[order.Player], order.Action)));
             macro.Execute();
             _orders.Clear();
             _projectiles.Advance();

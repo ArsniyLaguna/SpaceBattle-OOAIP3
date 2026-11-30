@@ -15,12 +15,35 @@ internal sealed class MatchWorld
     public Dictionary<string, MatchShip> Ships { get; } = new(StringComparer.Ordinal);
     public int[] Scores { get; } = new int[2];
     public int Elapsed { get; set; }
-    public bool Outside(Cell p) => p.X < 0 || p.Y < 0 || p.X >= Rules.Width || p.Y >= Rules.Height;
+    public bool Outside(Cell p) => p.X < 0 || p.Y < 0 || p.X > Rules.Width - 1 || p.Y > Rules.Height - 1;
     public bool ObstacleAt(Cell p) => _obstacles.Contains(p);
-    public bool Boundary(Cell p) => Outside(p) || p.X == 0 || p.Y == 0 || p.X == Rules.Width - 1 || p.Y == Rules.Height - 1;
+    public IEnumerable<Cell> Obstacles => _obstacles;
+    public bool Boundary(Cell p) => Outside(p) || p.X <= 0 || p.Y <= 0 || p.X >= Rules.Width - 1 || p.Y >= Rules.Height - 1;
+    /// <summary>Доля пути до первого касания границы, либо null, если её нет.</summary>
+    public double? BoundaryFraction(Cell from, Cell to)
+    {
+        var dx = to.X - from.X;
+        var dy = to.Y - from.Y;
+        double? result = null;
+        void Consider(double fraction)
+        {
+            if (fraction >= 0 && fraction <= 1 && (!result.HasValue || fraction < result)) result = fraction;
+        }
+        if (dx < 0 && to.X <= 0) Consider(-from.X / dx);
+        if (dx > 0 && to.X >= Rules.Width - 1) Consider((Rules.Width - 1 - from.X) / dx);
+        if (dy < 0 && to.Y <= 0) Consider(-from.Y / dy);
+        if (dy > 0 && to.Y >= Rules.Height - 1) Consider((Rules.Height - 1 - from.Y) / dy);
+        return result;
+    }
     public void AddShip(string player, int team, Cell spawn)
     {
-        if (ObstacleAt(spawn)) throw new ArgumentException("Препятствие расположено на месте появления.");
+        static double DistanceSquared(Cell a, Cell b) => (a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y);
+        var obstacleDistance = Rules.ShipRadius + Rules.ObstacleRadius;
+        if (_obstacles.Any(obstacle => DistanceSquared(obstacle, spawn) <= obstacleDistance * obstacleDistance))
+            throw new ArgumentException("Препятствие пересекает место появления корабля.");
+        var shipDistance = 2 * Rules.ShipRadius;
+        if (Ships.Values.Any(ship => DistanceSquared(ship.Position, spawn) <= shipDistance * shipDistance))
+            throw new ArgumentException("Начальные позиции кораблей пересекаются.");
         Ships.Add(player, new MatchShip(player, team, spawn, Rules));
     }
     public void Log(string kind, MatchShip? ship, Cell at) => _events.Add(new GameEvent(Elapsed, kind, ship?.Player, at));

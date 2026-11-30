@@ -1,0 +1,41 @@
+{
+  "match": {
+    "duration": 120,
+    "teamSize": 5,
+    "width": 31,
+    "height": 11,
+    "maxHull": 100,
+    "maxFuel": 100,
+    "maxAmmo": 10,
+    "fuelPerMove": 2,
+    "torpedoDamage": 100,
+    "collisionDamage": null,
+    "deliverySeconds": 6,
+    "deliveryCooldown": 20,
+    "meteorInterval": 10,
+    "meteorRadius": 1,
+    "shipSpeed": 1,
+    "torpedoSpeed": 1,
+    "turnDegrees": 90,
+    "shipRadius": 0.24,
+    "obstacleRadius": 0.24,
+    "spawnInset": 1,
+    "initialFuelFraction": 0.5,
+    "initialAmmoFraction": 0.5,
+    "teamAInitialHeadingDegrees": 0,
+    "teamBInitialHeadingDegrees": 180,
+    "teamASpawnPoints": null,
+    "teamBSpawnPoints": null,
+    "scorePerDeath": 1,
+    "ammoPerShot": 1,
+    "initialHullFraction": 1.0,
+    "meteorShape": "Square",
+    "maxActionsPerPlayerPerTick": 1
+  },
+  "demo": {
+    "randomSeed": 2026,
+    "moveEveryTicks": 3,
+    "resultFile": "match-result.json",
+    "obstacles": []
+  }
+}

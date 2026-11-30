@@ -1,11 +1,13 @@
 using SpaceBattle.Game.Match;
+using SpaceBattle.Configuration;
 using Xunit;
 
 namespace SpaceBattle.Tests;
 
 public class BattleMatchTests
 {
-    private static MatchRules Rules => new() { TeamSize = 1, Width = 7, Height = 3, MeteorInterval = 1000 };
+    private static GameSettings Settings => GameSettings.Load(Path.Combine(AppContext.BaseDirectory, "config", "match.json"));
+    private static MatchRules Rules => Settings.Match with { TeamSize = 1, Width = 7, Height = 3, MeteorInterval = 1000, TeamASpawnPoints = null, TeamBSpawnPoints = null };
     private static BattleMatch New(MatchRules? rules = null, Func<int, Cell>? meteor = null, IEnumerable<Cell>? walls = null) =>
         new(["A"], ["B"], rules ?? Rules, meteor ?? (_ => new(2, 0)), walls);
     private static PlayerState State(BattleMatch game, string id) => game.Players.Single(s => s.Player == id);
@@ -16,7 +18,7 @@ public class BattleMatchTests
     {
         var a = Enumerable.Range(1, 5).Select(i => $"A{i}").ToArray();
         var b = Enumerable.Range(1, 5).Select(i => $"B{i}").ToArray();
-        var game = new BattleMatch(a, b, new(), _ => new(15, 0));
+        var game = new BattleMatch(a, b, Settings.Match, _ => new(15, 0));
         Assert.Equal(10, game.Players.Count);
         for (var i = 0; i < 120; i++) game.Tick();
         Assert.Equal(120, game.Elapsed);
@@ -232,6 +234,122 @@ public class BattleMatchTests
         Act(second, "A", PlayerAction.Move);
         Assert.Equal(45, State(second, "A").Fuel);
         Assert.Equal(48, State(first, "A").Fuel);
+    }
+
+    [Fact]
+    public void InitialSpawnsCannotOverlapShipsOrObstacles()
+    {
+        var rules = Rules with { TeamASpawnPoints = [new Cell(1, 1)], TeamBSpawnPoints = [new Cell(1.3, 1)] };
+        Assert.Throws<ArgumentException>(() => New(rules));
+        Assert.Throws<ArgumentException>(() => New(walls: [new Cell(1.3, 1)]));
+    }
+
+    [Fact]
+    public void CommandLimitCanBeConfiguredWithoutChangingTickCode()
+    {
+        var game = New(Rules with { MaxActionsPerPlayerPerTick = 2 });
+        game.Submit("A", PlayerAction.Move);
+        game.Submit("A", PlayerAction.Move);
+        Assert.Throws<InvalidOperationException>(() => game.Submit("A", PlayerAction.Move));
+        game.Tick();
+        Assert.Equal(new Cell(3, 1), State(game, "A").Position);
+    }
+
+    [Fact]
+    public void MeteorShapeCanBeChanged()
+    {
+        var square = New(Rules with { MeteorInterval = 1, MeteorRadius = 1, MeteorShape = MeteorShape.Square }, _ => new Cell(2, 2));
+        var circle = New(Rules with { MeteorInterval = 1, MeteorRadius = 1, MeteorShape = MeteorShape.Circle }, _ => new Cell(2, 2));
+        square.Tick(); circle.Tick();
+        Assert.Equal(1, State(square, "A").Deaths);
+        Assert.Equal(0, State(circle, "A").Deaths);
+    }
+
+    [Fact]
+    public void DefaultTurnLeftAndRightAreOppositeAndDoNotConsumeFuel()
+    {
+        var game = New();
+        Assert.Equal(0, State(game, "A").HeadingDegrees);
+        Act(game, "A", PlayerAction.TurnLeft);
+        Assert.Equal(270, State(game, "A").HeadingDegrees);
+        Assert.Equal(50, State(game, "A").Fuel);
+        Act(game, "A", PlayerAction.TurnRight);
+        Assert.Equal(0, State(game, "A").HeadingDegrees);
+        Assert.Equal(50, State(game, "A").Fuel);
+    }
+
+    [Fact]
+    public void ArbitraryRotationChangesActualTrajectory()
+    {
+        var game = New(Rules with { TurnDegrees = 45 });
+        Act(game, "A", PlayerAction.TurnRight);
+        Assert.Equal(45, State(game, "A").HeadingDegrees);
+        Act(game, "A", PlayerAction.Move);
+        var position = State(game, "A").Position;
+        Assert.Equal(1 + Math.Sqrt(0.5), position.X, 10);
+        Assert.Equal(1 + Math.Sqrt(0.5), position.Y, 10);
+    }
+
+    [Fact]
+    public void FastTorpedoCannotSkipEnemyAlongItsPath()
+    {
+        var game = New(Rules with { TorpedoSpeed = 5 });
+        Act(game, "A", PlayerAction.Fire);
+        Assert.Equal(1, State(game, "B").Deaths);
+        Assert.Equal(1, State(game, "A").Kills);
+    }
+
+    [Fact]
+    public void FastShipCannotSkipEnemyOnItsPath()
+    {
+        var game = New(Rules with { ShipSpeed = 4 });
+        Act(game, "A", PlayerAction.Move);
+        Assert.Equal(1, State(game, "A").Deaths);
+        Assert.Equal(1, State(game, "B").Deaths);
+    }
+
+    [Fact]
+    public void FastShipStillHitsEnemyBeforeOutOfBounds()
+    {
+        var game = New(Rules with { ShipSpeed = 100 });
+        Act(game, "A", PlayerAction.Move);
+        Assert.Equal(1, State(game, "A").Deaths);
+        Assert.Equal(1, State(game, "B").Deaths);
+    }
+
+    [Fact]
+    public void FastProjectileIsStoppedByObstacleBeforeEnemy()
+    {
+        var game = New(Rules with { TorpedoSpeed = 10 }, walls: [new Cell(3, 1)]);
+        Act(game, "A", PlayerAction.Fire);
+        Assert.Equal(0, State(game, "B").Deaths);
+        Assert.Equal(0, game.TorpedoCount);
+    }
+
+    [Fact]
+    public void ConfiguredAngleWrapsBeyondFullCircle()
+    {
+        var game = New(Rules with { TurnDegrees = 110 });
+        for (var i = 0; i < 4; i++) Act(game, "A", PlayerAction.TurnRight);
+        Assert.Equal(80, State(game, "A").HeadingDegrees);
+    }
+
+    [Fact]
+    public void ScoreAndAmmoCostAreConfigurable()
+    {
+        var game = New(Rules with { Width = 5, TorpedoSpeed = 3, ScorePerDeath = 7, AmmoPerShot = 2, Duration = 1 });
+        Act(game, "A", PlayerAction.Fire);
+        Assert.Equal(3, State(game, "A").Ammo);
+        Assert.Equal(7, game.Result!.ScoreA);
+    }
+
+    [Fact]
+    public void ExplicitSpawnLocationsAreRespected()
+    {
+        var game = New(Rules with { TeamASpawnPoints = [new Cell(2, 0)], TeamBSpawnPoints = [new Cell(4, 2)] });
+        Assert.Equal(new Cell(2, 0), State(game, "A").Spawn);
+        Assert.Equal(new Cell(4, 2), State(game, "B").Spawn);
+        Assert.Throws<ArgumentException>(() => New(Rules with { TeamASpawnPoints = [new Cell(2, 0)], TeamBSpawnPoints = [new Cell(2, 0)] }));
     }
 
     private static IReadOnlyList<GameEvent> ActAndRead(BattleMatch game, string id, PlayerAction action)

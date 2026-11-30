@@ -18,6 +18,7 @@ internal sealed class MatchActionFactory(Scope scope)
         {
             PlayerAction.Move => scope.Resolve<Func<IMovable, ICommand>>("command.move")(new MoveTarget(scope.Resolve<MovementService>("movement"), ship)),
             PlayerAction.TurnRight => new CallbackCommand(() => { ship.Turn(); world.Log("turn", ship); }),
+            PlayerAction.TurnLeft => new CallbackCommand(() => { ship.TurnLeft(); world.Log("turn", ship); }),
             PlayerAction.Fire => new CallbackCommand(() => projectiles.Fire(ship)),
             PlayerAction.RequestSupply => new CallbackCommand(() => { if (ship.RequestSupply(world.Elapsed)) world.Log("supply-requested", ship); }),
             _ => throw new ArgumentOutOfRangeException(nameof(action))

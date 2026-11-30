@@ -1,1 +1,1 @@
-<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup><ItemGroup><ProjectReference Include="../SpaceBattle.Game/SpaceBattle.Game.csproj" /></ItemGroup></Project>
+<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup><ItemGroup><ProjectReference Include="../SpaceBattle.Game/SpaceBattle.Game.csproj" /><ProjectReference Include="../SpaceBattle.Configuration/SpaceBattle.Configuration.csproj" /></ItemGroup></Project>

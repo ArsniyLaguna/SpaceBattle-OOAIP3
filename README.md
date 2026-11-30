@@ -24,3 +24,5 @@ dotnet run --project src/SpaceBattle.Demo
 ```
 
 [Игровое ядро: поведение, покрытие и ограничения](docs/05-match-core.md).
+
+[Единые настройки и поворот](docs/07-settings-and-rotation.md). Основной файл настроек — `config/match.json`.
