@@ -21,17 +21,12 @@ public sealed class BattleMatch
         var names = teamA.Concat(teamB).ToArray();
         if (names.Any(string.IsNullOrWhiteSpace) || names.Distinct(StringComparer.Ordinal).Count() != names.Length)
             throw new ArgumentException("Идентификаторы игроков должны быть непустыми и уникальными.");
-        _world = new MatchWorld(rules, obstacles ?? []);
-        var damage = new DamageService(_world);
-        _projectiles = new ProjectileService(_world, damage);
-        _meteors = new MeteorService(_world, damage);
+        var components = MatchComposition.Create(rules, obstacles ?? []);
+        _world = components.World;
+        _projectiles = components.Projectiles;
+        _meteors = components.Meteors;
+        _actions = components.Actions;
         _meteorPosition = meteorPosition;
-        var scope = new Scope(MatchActionFactory.Shared());
-        scope.Register("world", _world);
-        scope.Register("projectiles", _projectiles);
-        scope.Register("movement", new MovementService(_world, damage));
-        scope.Seal();
-        _actions = new MatchActionFactory(scope);
         for (var i = 0; i < rules.TeamSize; i++)
         {
             var row = (int)(((2L * i + 1) * rules.Height) / (2L * rules.TeamSize));
