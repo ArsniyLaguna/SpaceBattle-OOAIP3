@@ -13,8 +13,13 @@ internal sealed class MovementService(MatchWorld world, IDamageService damageSer
         var impact = world.Ships.Values.Where(other => other != ship)
             .Select(other => (Ship: other, Hit: Geometry.HitFraction(start, next, other.Position, 2 * world.Rules.ShipRadius)))
             .Where(x => x.Hit.HasValue).OrderBy(x => x.Hit).FirstOrDefault();
-        if (boundaryHit.HasValue && (!impact.Hit.HasValue || boundaryHit <= impact.Hit)) return;
-        if (obstacleHit.HasValue && (!impact.Hit.HasValue || obstacleHit <= impact.Hit)) return;
+        if (boundaryHit.HasValue && (!impact.Hit.HasValue || boundaryHit <= impact.Hit) &&
+            (!obstacleHit.HasValue || boundaryHit <= obstacleHit)) return;
+        if (obstacleHit.HasValue && (!impact.Hit.HasValue || obstacleHit <= impact.Hit))
+        {
+            if (ship.SpendFuel()) damageService.Apply(ship, world.Rules.MaxHull, null);
+            return;
+        }
         if (impact.Hit.HasValue) { Collide(ship, impact.Ship); return; }
         if (!ship.SpendFuel()) return;
         ship.Position = next;

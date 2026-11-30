@@ -56,12 +56,9 @@ public class BattleMatchTests
     }
 
     [Fact]
-    public void BoundaryAndObstaclePreventMovementWithoutSpendingFuel()
+    public void BoundaryPreventsMovementWithoutSpendingFuel()
     {
-        var game = New(walls: [new Cell(2, 1)]);
-        Act(game, "A", PlayerAction.Move);
-        Assert.Equal(new Cell(1, 1), State(game, "A").Position);
-        Assert.Equal(50, State(game, "A").Fuel);
+        var game = New();
         Act(game, "A", PlayerAction.TurnRight);
         Act(game, "A", PlayerAction.TurnRight);
         Act(game, "A", PlayerAction.Move);
@@ -69,6 +66,28 @@ public class BattleMatchTests
         Act(game, "A", PlayerAction.Move);
         Assert.Equal(new Cell(0, 1), State(game, "A").Position);
         Assert.Equal(48, State(game, "A").Fuel);
+    }
+
+    [Fact]
+    public void ObstacleKillsThroughDamageAndAwardsOpponentWithoutPersonalKill()
+    {
+        var game = New(Rules with { Duration = 2 }, walls: [new Cell(2, 1)]);
+        var events = ActAndRead(game, "A", PlayerAction.Move);
+        Assert.Contains(events, e => e.Kind == "destroyed" && e.Player == "A");
+        Assert.Equal(1, State(game, "A").Deaths);
+        Assert.Equal(0, State(game, "B").Kills);
+        Assert.Equal(State(game, "A").Spawn, State(game, "A").Position);
+        game.Tick();
+        Assert.Equal(1, game.Result!.ScoreB);
+    }
+
+    [Fact]
+    public void ObstacleBeforeBoundaryStillDamagesFastShip()
+    {
+        var game = New(Rules with { ShipSpeed = 100 }, walls: [new Cell(2, 1)]);
+        Act(game, "A", PlayerAction.Move);
+        Assert.Equal(1, State(game, "A").Deaths);
+        Assert.Equal(0, State(game, "B").Deaths);
     }
 
     [Fact]
