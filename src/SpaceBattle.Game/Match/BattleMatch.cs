@@ -44,6 +44,9 @@ public sealed class BattleMatch
     public bool Faulted { get; private set; }
     public IReadOnlyList<PlayerState> Players => _world.Ships.Values.Select(ship => ship.State()).ToArray();
     public int TorpedoCount => _projectiles.TorpedoCount;
+    public MatchObservation Observe() => new(Elapsed, _world.Scores[0], _world.Scores[1], Players, _projectiles.Snapshot(),
+        _world.Rules with { TeamASpawnPoints = _world.Rules.TeamASpawnPoints?.ToArray(), TeamBSpawnPoints = _world.Rules.TeamBSpawnPoints?.ToArray() },
+        _world.Obstacles.ToArray(), Result);
 
     public void Submit(string player, PlayerAction action)
     {
