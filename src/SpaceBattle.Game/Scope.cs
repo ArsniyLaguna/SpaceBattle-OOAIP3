@@ -1,6 +1,9 @@
 namespace SpaceBattle.Game;
 
-/// <summary>Ищет именованные зависимости в текущей области и её родителе.</summary>
+/// <summary>
+/// Именованные зависимости с явной родительской областью. Регистрации закрываются перед
+/// публикацией; этот класс не синхронизирует доступ к изменяемым объектам внутри области.
+/// </summary>
 public sealed class Scope(Scope? parent = null)
 {
     private readonly Dictionary<string, object> _values = new(StringComparer.Ordinal);
@@ -14,7 +17,13 @@ public sealed class Scope(Scope? parent = null)
         _values.Add(name, value);
     }
 
-    public void Seal() => _sealed = true;
+    public void Seal()
+    {
+        // Иначе после публикации дочерней области её зависимости можно изменить через родителя.
+        if (parent is not null && !parent._sealed)
+            throw new InvalidOperationException("Сначала закройте для изменений родительскую область.");
+        _sealed = true;
+    }
 
     public T Resolve<T>(string name)
     {
