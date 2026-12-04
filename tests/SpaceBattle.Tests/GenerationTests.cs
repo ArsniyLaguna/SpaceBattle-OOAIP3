@@ -11,10 +11,14 @@ public sealed class GenerationTests
     private static string Specification => Path.Combine(AppContext.BaseDirectory, "codegen", "actions.json");
 
     [Fact]
-    public void GeneratesThreeDifferentFilesWithoutPlaceholders()
+    public void GeneratesThreeFilesForEachActionAndSharedMapping()
     {
         var result = new CodeGenerator().Generate(Templates, Specification);
-        Assert.Equal(new[] { "Move.Adapter.g.cs", "Move.Command.g.cs", "Move.Registration.g.cs", "TurnRight.Adapter.g.cs", "TurnRight.Command.g.cs", "TurnRight.Registration.g.cs" }, result.Keys.Order().ToArray());
+        string[] actions = ["Move", "TurnRight", "TurnLeft", "Fire", "RequestSupply"];
+        string[] types = ["Adapter", "Command", "Registration"];
+        var expected = actions.SelectMany(action => types.Select(type => $"{action}.{type}.g.cs"))
+            .Concat(["ActionCommands.g.cs", "PlayerActions.g.cs", "MatchPipeline.g.cs"]).Order().ToArray();
+        Assert.Equal(expected, result.Keys.Order().ToArray());
         Assert.All(result.Values, content => Assert.DoesNotContain("{{", content));
         Assert.Contains("class MoveAdapter", result["Move.Adapter.g.cs"]);
         Assert.Contains("class MoveCommand", result["Move.Command.g.cs"]);
@@ -40,7 +44,9 @@ public sealed class GenerationTests
             var generator = new CodeGenerator();
             generator.Write(Templates, temp, Specification);
             var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../"));
-            foreach (var (name, content) in generator.Generate(Templates, Specification))
+            var expected = generator.Generate(Templates, Specification);
+            Assert.Equal(expected.Keys.Order(), Directory.GetFiles(Path.Combine(root, "src/SpaceBattle.Game/Generated"), "*.g.cs").Select(Path.GetFileName).Order());
+            foreach (var (name, content) in expected)
             {
                 Assert.Equal(content, File.ReadAllText(Path.Combine(temp, name)));
                 Assert.Equal(content, File.ReadAllText(Path.Combine(root, "src/SpaceBattle.Game/Generated", name)));
@@ -71,7 +77,7 @@ public sealed class GenerationTests
         Directory.CreateDirectory(temp);
         try
         {
-            foreach (var name in new[] { "Adapter", "Command", "Registration" })
+            foreach (var name in new[] { "Adapter", "Command", "Registration", "Effect", "Enum", "Mapping", "Pipeline" })
                 File.Copy(Path.Combine(Templates, name + ".txt"), Path.Combine(temp, name + ".txt"));
             File.AppendAllText(Path.Combine(temp, "Command.txt"), "{{Unknown}}");
             Assert.Throws<InvalidDataException>(() => new CodeGenerator().Write(temp, output, Specification));

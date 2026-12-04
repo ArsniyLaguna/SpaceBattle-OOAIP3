@@ -5,9 +5,7 @@ public sealed class BattleMatch
 {
     private readonly MatchWorld _world;
     private readonly ProjectileService _projectiles;
-    private readonly MeteorService _meteors;
-    private readonly MatchActionFactory _actions;
-    private readonly Func<int, Cell> _meteorPosition;
+    private readonly MatchTickContext _tick;
     private readonly List<(string Player, PlayerAction Action)> _orders = [];
 
     public BattleMatch(IReadOnlyList<string> teamA, IReadOnlyList<string> teamB, MatchRules rules,
@@ -24,9 +22,7 @@ public sealed class BattleMatch
         var components = MatchComposition.Create(rules, obstacles ?? []);
         _world = components.World;
         _projectiles = components.Projectiles;
-        _meteors = components.Meteors;
-        _actions = components.Actions;
-        _meteorPosition = meteorPosition;
+        _tick = new MatchTickContext(_world, _projectiles, components.Meteors, components.Actions, _orders, meteorPosition);
         for (var i = 0; i < rules.TeamSize; i++)
         {
             var row = (int)(((2L * i + 1) * rules.Height) / (2L * rules.TeamSize));
@@ -35,7 +31,7 @@ public sealed class BattleMatch
         }
     }
     public int Elapsed => _world.Elapsed;
-    public MatchResult? Result { get; private set; }
+    public MatchResult? Result => _tick.Result;
     public bool Faulted { get; private set; }
     public IReadOnlyList<PlayerState> Players => _world.Ships.Values.Select(ship => ship.State()).ToArray();
     public int TorpedoCount => _projectiles.TorpedoCount;
@@ -59,19 +55,7 @@ public sealed class BattleMatch
         try
         {
             _world.ClearEvents();
-            var macro = new MacroCommand(_orders.Select(order => _actions.Create(_world.Ships[order.Player], order.Action)));
-            macro.Execute();
-            _orders.Clear();
-            _projectiles.Advance();
-            _world.Elapsed++;
-            if (Elapsed % _world.Rules.MeteorInterval == 0) _meteors.Apply(_meteorPosition(Elapsed));
-            foreach (var ship in _world.Ships.Values)
-                if (ship.Deliver(Elapsed)) _world.Log("supply-delivered", ship);
-            if (Elapsed == _world.Rules.Duration)
-            {
-                Result = new MatchResult(_world.Scores[0], _world.Scores[1], _world.Ships.Values.Select(s => new PlayerResult(s.Player, s.Team, s.Kills, s.Deaths)).ToArray());
-                _world.Log("match-ended", null, default);
-            }
+            _tick.Run();
             return _world.Events();
         }
         catch { Faulted = true; throw; } // Частично выполненный такт нельзя безопасно повторить.

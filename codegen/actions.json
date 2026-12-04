@@ -1,6 +1,101 @@
 {
   "actions": [
-    { "name": "Move", "role": "IMovable", "method": "Move" },
-    { "name": "TurnRight", "role": "ITurnRight", "method": "TurnRight" }
+    {
+      "role": "IMovable",
+      "method": "Move",
+      "adapterParams": "MatchShip ship, MovementService movement",
+      "adapterArgs": "ship, movement",
+      "effects": [
+        {
+          "verb": "Move",
+          "receiver": "movement",
+          "args": [
+            "ship"
+          ]
+        }
+      ],
+      "name": "Move",
+      "code": 0
+    },
+    {
+      "role": "ITurnLeft",
+      "method": "TurnLeft",
+      "adapterParams": "MatchShip ship, MatchWorld world",
+      "adapterArgs": "ship, world",
+      "effects": [
+        {
+          "verb": "TurnLeft",
+          "receiver": "ship"
+        },
+        {
+          "verb": "Log",
+          "receiver": "world",
+          "args": [
+            "\"turn\"",
+            "ship"
+          ]
+        }
+      ],
+      "name": "TurnLeft",
+      "code": 4
+    },
+    {
+      "role": "ITurnRight",
+      "method": "TurnRight",
+      "adapterParams": "MatchShip ship, MatchWorld world",
+      "adapterArgs": "ship, world",
+      "effects": [
+        {
+          "verb": "Turn",
+          "receiver": "ship"
+        },
+        {
+          "verb": "Log",
+          "receiver": "world",
+          "args": [
+            "\"turn\"",
+            "ship"
+          ]
+        }
+      ],
+      "name": "TurnRight",
+      "code": 1
+    },
+    {
+      "role": "IWeapon",
+      "method": "Fire",
+      "adapterParams": "MatchShip ship, ProjectileService projectiles",
+      "adapterArgs": "ship, projectiles",
+      "effects": [
+        {
+          "verb": "Fire",
+          "receiver": "projectiles",
+          "args": [
+            "ship"
+          ]
+        }
+      ],
+      "name": "Fire",
+      "code": 2
+    },
+    {
+      "role": "ISupplyRequester",
+      "method": "RequestSupply",
+      "adapterParams": "MatchShip ship, MatchWorld world",
+      "adapterArgs": "ship, world",
+      "effects": [
+        {
+          "verb": "Log",
+          "receiver": "world",
+          "args": [
+            "\"supply-requested\"",
+            "ship"
+          ],
+          "when": "ship.RequestSupply(world.Elapsed)"
+        }
+      ],
+      "name": "RequestSupply",
+      "code": 3
+    }
   ]
 }

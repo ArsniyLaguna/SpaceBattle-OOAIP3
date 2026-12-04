@@ -36,7 +36,7 @@ public sealed class CodegenCliTests
         {
             var result = Run(Path.Combine(root, "templates"), output, Path.Combine(root, "codegen", "actions.json"));
             Assert.Equal(0, result.ExitCode);
-            Assert.Equal(6, Directory.GetFiles(output, "*.g.cs").Length);
+            Assert.Equal(18, Directory.GetFiles(output, "*.g.cs").Length);
             Assert.True(File.Exists(Path.Combine(output, "Move.Command.g.cs")));
             Assert.True(File.Exists(Path.Combine(output, "TurnRight.Command.g.cs")));
         }

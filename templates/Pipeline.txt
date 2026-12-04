@@ -1,0 +1,12 @@
+// Generated from Pipeline.txt. Do not edit.
+using SpaceBattle.Game.Match;
+
+namespace SpaceBattle.Game.Generated;
+
+internal static class MatchPipeline
+{
+    public static void Run(MatchTickContext tick)
+    {
+        {{Steps}}
+    }
+}

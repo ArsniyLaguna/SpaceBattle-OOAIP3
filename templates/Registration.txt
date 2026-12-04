@@ -1,7 +1,10 @@
 // Generated from Registration.txt. Do not edit.
+using SpaceBattle.Game.Match;
+
 namespace SpaceBattle.Game.Generated;
 
 public static class {{Action}}Registration
 {
-    public static ICommand Create({{Role}} ship) => new {{Action}}Command(new {{Action}}Adapter(ship));
+    public static ICommand Create({{Role}} target) => new {{Action}}Command(target);
+    internal static ICommand Create({{AdapterParams}}) => Create(new {{Action}}Adapter({{AdapterArgs}}));
 }

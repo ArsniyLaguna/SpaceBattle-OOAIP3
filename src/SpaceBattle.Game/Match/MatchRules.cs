@@ -74,7 +74,6 @@ public readonly record struct Cell(double X, double Y)
     }
 }
 public enum MeteorShape { Square, Circle }
-public enum PlayerAction { Move, TurnRight, Fire, RequestSupply, TurnLeft }
 public sealed record GameEvent(int Second, string Kind, string? Player, Cell Position);
 public sealed record PlayerState(string Player, int Team, Cell Position, Cell Spawn, double HeadingDegrees, int Hull, int Fuel, int Ammo, int Kills, int Deaths, int? DeliveryAt, int SupplyReadyAt);
 public sealed record PlayerResult(string Player, int Team, int Kills, int Deaths);

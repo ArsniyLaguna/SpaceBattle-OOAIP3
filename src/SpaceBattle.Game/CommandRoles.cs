@@ -5,3 +5,7 @@ public interface ITurnRight
 {
     void TurnRight();
 }
+
+public interface ITurnLeft { void TurnLeft(); }
+public interface IWeapon { void Fire(); }
+public interface ISupplyRequester { void RequestSupply(); }

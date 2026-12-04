@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using SpaceBattle.CodeGen;
 using SpaceBattle.Configuration;
 using SpaceBattle.Game;
@@ -49,12 +50,13 @@ public sealed class CodegenExpansionTests
         try
         {
             var spec = Path.Combine(dir, "actions.json");
-            File.WriteAllText(spec, "{\"actions\":[{\"name\":\"Fire\",\"role\":\"IFire\",\"method\":\"Fire\"}]}");
+            File.Copy(Path.Combine(Path.GetDirectoryName(Specification)!, "rules.json"), Path.Combine(dir, "rules.json"));
+            File.WriteAllText(spec, """{"actions":[{"name":"Boost","code":7,"role":"IMovable","method":"Move","adapterParams":"MatchShip ship, MovementService movement","adapterArgs":"ship, movement","effects":[{"verb":"Move","receiver":"movement","args":["ship"]}]}]}""");
             var result = new CodeGenerator().Generate(Templates, spec);
-            Assert.Equal(3, result.Count);
-            Assert.Contains("class FireCommand", result["Fire.Command.g.cs"]);
-            Assert.Contains("IFire", result["Fire.Adapter.g.cs"]);
-            Assert.Contains("FireRegistration", result["Fire.Registration.g.cs"]);
+            Assert.Equal(6, result.Count);
+            Assert.Contains("class BoostCommand", result["Boost.Command.g.cs"]);
+            Assert.Contains("IMovable", result["Boost.Adapter.g.cs"]);
+            Assert.Contains("BoostRegistration", result["Boost.Registration.g.cs"]);
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -85,7 +87,7 @@ public sealed class CodegenExpansionTests
         try
         {
             File.WriteAllText(path, "{\"actions\":[{\"name\":\"Move\",\"role\":\"IMovable\"}]}");
-            Assert.Throws<JsonException>(() => new CodeGenerator().Generate(Templates, path));
+            Assert.Throws<InvalidDataException>(() => new CodeGenerator().Generate(Templates, path));
         }
         finally { File.Delete(path); }
     }
@@ -104,5 +106,114 @@ public sealed class CodegenExpansionTests
             Assert.Single(Directory.EnumerateFiles(dir));
         }
         finally { Directory.Delete(dir, true); }
+    }
+
+    [Theory]
+    [InlineData("keyword")]
+    [InlineData("duplicate-name")]
+    [InlineData("duplicate-code")]
+    [InlineData("unknown-field")]
+    [InlineData("unknown-receiver")]
+    [InlineData("missing-effects")]
+    public void InvalidRealActionDescriptionsAreRejectedBeforeWriting(string mutation)
+    {
+        var root = JsonNode.Parse(File.ReadAllText(Specification))!;
+        var actions = root["actions"]!.AsArray();
+        switch (mutation)
+        {
+            case "keyword": actions[0]!["name"] = "class"; break;
+            case "duplicate-name": actions[1]!["name"] = "move"; break;
+            case "duplicate-code": actions[1]!["code"] = actions[0]!["code"]!.GetValue<int>(); break;
+            case "unknown-field": actions[0]!["metod"] = "Move"; break;
+            case "unknown-receiver": actions[0]!["effects"]![0]!["receiver"] = "missing"; break;
+            case "missing-effects": actions[0]!["effects"] = new JsonArray(); break;
+            default: throw new ArgumentOutOfRangeException(nameof(mutation));
+        }
+        var dir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var spec = Path.Combine(dir, "actions.json");
+            var output = Path.Combine(dir, "out");
+            File.WriteAllText(spec, root.ToJsonString());
+            Assert.Throws<InvalidDataException>(() => new CodeGenerator().Write(Templates, output, spec));
+            Assert.False(Directory.Exists(output));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void ExistingActionCodesRemainStable()
+    {
+        Assert.Equal(0, (int)PlayerAction.Move);
+        Assert.Equal(1, (int)PlayerAction.TurnRight);
+        Assert.Equal(2, (int)PlayerAction.Fire);
+        Assert.Equal(3, (int)PlayerAction.RequestSupply);
+        Assert.Equal(4, (int)PlayerAction.TurnLeft);
+    }
+
+    [Theory]
+    [InlineData("missing-clock")]
+    [InlineData("missing-result")]
+    [InlineData("wrong-order")]
+    [InlineData("wrong-condition")]
+    [InlineData("duplicate-stage")]
+    public void BrokenMandatoryMatchPipelineIsRejectedBeforeWriting(string mutation)
+    {
+        var root = JsonNode.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(Specification)!, "rules.json")))!;
+        var stages = root["pipeline"]!.AsArray();
+        switch (mutation)
+        {
+            case "missing-clock": stages.RemoveAt(2); break;
+            case "missing-result": stages.RemoveAt(5); break;
+            case "wrong-order":
+                var first = stages[0]!.DeepClone();
+                stages.RemoveAt(0);
+                stages.Insert(2, first);
+                break;
+            case "wrong-condition": stages[5]!["when"] = "tick.Elapsed > tick.Rules.Duration"; break;
+            case "duplicate-stage": stages.Add(stages[0]!.DeepClone()); break;
+            default: throw new ArgumentOutOfRangeException(nameof(mutation));
+        }
+        var dir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var spec = Path.Combine(dir, "actions.json");
+            File.Copy(Specification, spec);
+            File.WriteAllText(Path.Combine(dir, "rules.json"), root.ToJsonString());
+            var output = Path.Combine(dir, "out");
+            Assert.Throws<InvalidDataException>(() => new CodeGenerator().Write(Templates, output, spec));
+            Assert.False(Directory.Exists(output));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void AllGeneratedActionsRunInOneMacroAndDoNotAffectAnotherMatch()
+    {
+        var rules = GameSettings.Load(Config).Match with
+        {
+            TeamSize = 1, MaxActionsPerPlayerPerTick = 5, MeteorInterval = 1000,
+            TeamASpawnPoints = null, TeamBSpawnPoints = null
+        };
+        var first = new BattleMatch(["A"], ["B"], rules, _ => new Cell(10, 0));
+        var second = new BattleMatch(["A"], ["B"], rules, _ => new Cell(10, 0));
+        foreach (var action in new[] { PlayerAction.TurnRight, PlayerAction.TurnLeft, PlayerAction.Move, PlayerAction.Fire, PlayerAction.RequestSupply })
+            first.Submit("A", action);
+        var events = first.Tick();
+        var moved = first.Players.Single(p => p.Player == "A");
+        var untouched = second.Players.Single(p => p.Player == "A");
+        Assert.Equal(0, moved.HeadingDegrees);
+        Assert.Equal(new Cell(2, 5), moved.Position);
+        Assert.Equal(48, moved.Fuel);
+        Assert.Equal(4, moved.Ammo);
+        Assert.Equal(6, moved.DeliveryAt);
+        Assert.Equal(new[] { "turn", "turn", "move", "fire", "supply-requested" }, events.Select(e => e.Kind));
+        Assert.Equal(new Cell(1, 5), untouched.Position);
+        Assert.Equal(50, untouched.Fuel);
+        Assert.Equal(5, untouched.Ammo);
+        Assert.Null(untouched.DeliveryAt);
+        Assert.Equal(0, second.Elapsed);
     }
 }

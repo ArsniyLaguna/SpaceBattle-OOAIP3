@@ -11,7 +11,7 @@ internal static class MatchComposition
         var damage = new DamageService(world);
         var projectiles = new ProjectileService(world, damage);
         var meteors = new MeteorService(world, damage);
-        var scope = new Scope(MatchActionFactory.Shared());
+        var scope = new Scope();
         scope.Register("world", world);
         scope.Register("projectiles", projectiles);
         scope.Register("movement", new MovementService(world, damage));

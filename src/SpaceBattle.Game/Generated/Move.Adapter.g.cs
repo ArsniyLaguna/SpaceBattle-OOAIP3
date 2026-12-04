@@ -1,7 +1,12 @@
 // Generated from Adapter.txt. Do not edit.
+using SpaceBattle.Game.Match;
+
 namespace SpaceBattle.Game.Generated;
 
-public sealed class MoveAdapter(IMovable ship) : IMovable
+internal sealed class MoveAdapter(MatchShip ship, MovementService movement) : IMovable
 {
-    public void Move() => ship.Move();
+    public void Move()
+    {
+        movement.Move(ship);
+    }
 }
