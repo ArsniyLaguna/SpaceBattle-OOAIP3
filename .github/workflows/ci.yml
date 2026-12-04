@@ -3,9 +3,11 @@ name: Sprint 1 checks
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
+  id-token: write
 
 jobs:
   verify:
@@ -26,6 +28,16 @@ jobs:
           test -z "$(git ls-files --others --exclude-standard -- src/SpaceBattle.Game/Generated)"
       - name: Build and test with coverage
         run: dotnet test SpaceBattle.sln --no-restore --collect:"XPlat Code Coverage" --results-directory TestResults
+      - name: Prepare coverage report
+        shell: bash
+        run: |
+          report_count=$(find TestResults -type f -name coverage.cobertura.xml | wc -l | tr -d ' ')
+          if [ "$report_count" -ne 1 ]; then
+            echo "Expected exactly one Cobertura report; found $report_count."
+            exit 1
+          fi
+          report_path=$(find TestResults -type f -name coverage.cobertura.xml)
+          cp "$report_path" TestResults/coverage.xml
       - name: Upload coverage
         if: always()
         uses: actions/upload-artifact@v4
@@ -33,3 +45,10 @@ jobs:
           name: coverage-report
           path: TestResults/**/coverage.cobertura.xml
           if-no-files-found: warn
+      - name: Publish coverage to Codecov
+        uses: codecov/codecov-action@671740ac38dd9b0130fbe1cec585b89eea48d3de # v5.5.2
+        with:
+          use_oidc: true
+          files: TestResults/coverage.xml
+          disable_search: true
+          fail_ci_if_error: true
