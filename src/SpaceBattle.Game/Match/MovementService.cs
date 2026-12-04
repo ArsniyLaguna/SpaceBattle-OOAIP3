@@ -3,10 +3,17 @@ namespace SpaceBattle.Game.Match;
 /// <summary>Проверяет траекторию и изменяет положение корабля.</summary>
 internal sealed class MovementService(MatchWorld world, IDamageService damageService)
 {
+    private sealed class LinearTarget(MatchShip ship, Cell velocity) : ILinearMovable
+    {
+        public Cell Position { get => ship.Position; set => ship.Position = value; }
+        public Cell Velocity { get; } = velocity;
+    }
+
     public void Move(MatchShip ship)
     {
         var start = ship.Position;
-        var next = start.Step(ship.HeadingDegrees, world.Rules.ShipSpeed);
+        var velocity = Cell.Velocity(ship.HeadingDegrees, world.Rules.ShipSpeed);
+        var next = start.Add(velocity);
         var boundaryHit = world.Outside(next) ? world.BoundaryFraction(start, next) : null;
         var obstacleHit = world.Obstacles.Select(p => Geometry.HitFraction(start, next, p, world.Rules.ShipRadius + world.Rules.ObstacleRadius))
             .Where(t => t.HasValue).Min();
@@ -22,7 +29,7 @@ internal sealed class MovementService(MatchWorld world, IDamageService damageSer
         }
         if (impact.Hit.HasValue) { Collide(ship, impact.Ship); return; }
         if (!ship.SpendFuel()) return;
-        ship.Position = next;
+        new LinearMoveCommand(new LinearTarget(ship, velocity)).Execute();
         world.Log("move", ship);
     }
     private void Collide(MatchShip ship, MatchShip other)

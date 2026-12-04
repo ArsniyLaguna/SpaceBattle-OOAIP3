@@ -66,12 +66,19 @@ public sealed record MatchRules
 /// <summary>Координаты с дробной частью. Угол: 0° вправо, 90° вниз.</summary>
 public readonly record struct Cell(double X, double Y)
 {
-    public Cell Step(double degrees, double distance)
+    public static Cell Velocity(double degrees, double distance)
     {
         var radians = degrees * Math.PI / 180.0;
-        // Округление устраняет ошибки представления для кратных 90° направлений.
-        return new Cell(Math.Round(X + Math.Cos(radians) * distance, 12), Math.Round(Y + Math.Sin(radians) * distance, 12));
+        return new Cell(Math.Cos(radians) * distance, Math.Sin(radians) * distance);
     }
+
+    public Cell Add(Cell velocity)
+    {
+        // Округление устраняет ошибки представления для кратных 90° направлений.
+        return new Cell(Math.Round(X + velocity.X, 12), Math.Round(Y + velocity.Y, 12));
+    }
+
+    public Cell Step(double degrees, double distance) => Add(Velocity(degrees, distance));
 }
 public enum MeteorShape { Square, Circle }
 public sealed record GameEvent(int Second, string Kind, string? Player, Cell Position);
