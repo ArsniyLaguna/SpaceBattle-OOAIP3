@@ -1,13 +1,25 @@
 // Generated from Mapping.txt. Do not edit.
+#nullable enable
 using SpaceBattle.Game.Match;
 
 namespace SpaceBattle.Game.Generated;
 
 internal static class ActionCommands
 {
-    public static ICommand Create(PlayerAction action, MatchShip ship, MatchWorld world, MovementService movement, ProjectileService projectiles) => action switch
+    public static void Register(Scope root)
     {
-        {{Cases}}
-        _ => throw new ArgumentOutOfRangeException(nameof(action), action, "Неизвестное действие.")
-    };
+        {{Registrations}}
+    }
+
+    public static ICommand Create(Ioc ioc, MatchShip ship, PlayerAction action)
+    {
+        if (!Enum.IsDefined(action)) throw new ArgumentOutOfRangeException(nameof(action));
+        return ioc.Resolve<ICommand>($"command.{action}", ship);
+    }
+
+    private static MatchShip ShipArgument(object?[] args)
+    {
+        if (args.Length != 1) throw new ArgumentException("Фабрика команды ожидает один корабль.", nameof(args));
+        return Scope.Argument<MatchShip>(args, 0);
+    }
 }

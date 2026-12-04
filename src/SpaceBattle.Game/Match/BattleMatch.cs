@@ -6,6 +6,8 @@ public sealed class BattleMatch
     private readonly MatchWorld _world;
     private readonly ProjectileService _projectiles;
     private readonly MatchTickContext _tick;
+    private readonly Ioc _ioc;
+    private readonly Scope _scope;
     private readonly List<(string Player, PlayerAction Action)> _orders = [];
 
     public BattleMatch(IReadOnlyList<string> teamA, IReadOnlyList<string> teamB, MatchRules rules,
@@ -21,6 +23,8 @@ public sealed class BattleMatch
             throw new ArgumentException("Идентификаторы игроков должны быть непустыми и уникальными.");
         var components = MatchComposition.Create(rules, obstacles ?? []);
         _world = components.World;
+        _ioc = components.Ioc;
+        _scope = components.Scope;
         _projectiles = components.Projectiles;
         _tick = new MatchTickContext(_world, _projectiles, components.Meteors, components.Actions, _orders, meteorPosition);
         for (var i = 0; i < rules.TeamSize; i++)
@@ -55,6 +59,7 @@ public sealed class BattleMatch
         try
         {
             _world.ClearEvents();
+            using var currentScope = _ioc.Enter(_scope);
             _tick.Run();
             return _world.Events();
         }

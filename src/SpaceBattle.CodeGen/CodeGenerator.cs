@@ -44,9 +44,15 @@ public sealed class CodeGenerator
         EnsureNoPlaceholders(enumContent, "Enum");
         result.Add("PlayerActions.g.cs", enumContent);
 
-        var cases = string.Join("\n        ", actions.Select(action =>
-            $"PlayerAction.{action.Action} => {action.Action}Registration.Create({action.AdapterArgs}),"));
-        var mappingContent = mappingTemplate.Replace("{{Cases}}", cases, StringComparison.Ordinal);
+        var registrations = string.Join("\n        ", actions.Select(action =>
+        {
+            var parameters = action.AdapterParams.Split(',').Select(part => part.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToArray();
+            var arguments = parameters.Select(parameter => parameter[1] == "ship"
+                ? "ShipArgument(args)"
+                : $"scope.Resolve<{parameter[0]}>(\"{parameter[1]}\")");
+            return $"root.RegisterFactory<ICommand>(\"command.{action.Action}\", (scope, args) => {action.Action}Registration.Create({string.Join(", ", arguments)}));";
+        }));
+        var mappingContent = mappingTemplate.Replace("{{Registrations}}", registrations, StringComparison.Ordinal);
         EnsureNoPlaceholders(mappingContent, "Mapping");
         result.Add("ActionCommands.g.cs", mappingContent);
 
@@ -140,6 +146,9 @@ public sealed class CodeGenerator
             var parameters = ParameterNames(adapterParams!);
             if (!IsArgumentList(adapterArgs))
                 throw new InvalidDataException($"Некорректный список аргументов у действия '{action}'.");
+            if (!parameters.SequenceEqual(adapterArgs!.Split(',').Select(part => part.Trim()), StringComparer.Ordinal) ||
+                !adapterParams!.Split(',').Any(part => part.Trim() == "MatchShip ship"))
+                throw new InvalidDataException($"У действия '{action}' параметры и аргументы адаптера должны совпадать и включать MatchShip ship.");
             if (!names.Add(action!))
                 throw new InvalidDataException($"Действие '{action}' указано дважды.");
             var effects = LoadEffects(entry, action!, parameters);
@@ -154,7 +163,7 @@ public sealed class CodeGenerator
         foreach (var part in adapterParams.Split(','))
         {
             var tokens = part.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (tokens.Length < 2 || !IsIdentifier(tokens[^1]))
+            if (tokens.Length != 2 || !IsIdentifier(tokens[0]) || !IsIdentifier(tokens[1]))
                 throw new InvalidDataException("Некорректные параметры адаптера.");
             if (names.Contains(tokens[^1], StringComparer.Ordinal))
                 throw new InvalidDataException("Параметр адаптера указан дважды.");
