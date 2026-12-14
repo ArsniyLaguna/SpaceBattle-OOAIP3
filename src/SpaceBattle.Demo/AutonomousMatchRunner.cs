@@ -8,6 +8,8 @@ public sealed class AutonomousMatchRunner
     public MatchResult Run(GameSettings settings, TextWriter output, string resultPath, IPlayerController controller)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(resultPath);
+        ArgumentNullException.ThrowIfNull(settings);
+        JsonResultWriter.Prepare(settings.SourcePath, resultPath);
         var result = Run(settings, output, controller);
         JsonResultWriter.Write(resultPath, result);
         new MatchLogger(output).Saved(resultPath);

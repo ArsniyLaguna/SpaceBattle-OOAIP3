@@ -8,6 +8,7 @@ namespace SpaceBattle.Configuration;
 /// <summary>Загружает настройки матча и демонстрации из единого JSON-файла.</summary>
 public sealed record GameSettings
 {
+    [JsonIgnore] public string? SourcePath { get; private init; }
     public required MatchRules Match { get; init; }
     public required DemoSettings Demo { get; init; }
 
@@ -21,7 +22,7 @@ public sealed record GameSettings
         if (settings.Match is null || settings.Demo is null) throw new InvalidDataException("Не заданы настройки матча или демонстрации.");
         settings.Match.Validate();
         settings.Demo.Validate();
-        return settings;
+        return settings with { SourcePath = Path.GetFullPath(path) };
     }
 }
 
