@@ -97,12 +97,7 @@ public sealed class SolidAuditTests
     public void ControllerCannotChangeRosterUsedByRunner()
     {
         var settings = GameSettings.Load(Path.Combine(AppContext.BaseDirectory, "config", "match.json")) with { Match = Rules };
-        var file = Path.GetTempFileName();
-        try
-        {
-            var result = new AutonomousMatchRunner().Run(settings, TextWriter.Null, file, new Pilot());
-            Assert.Equal(2, result.Players.Count);
-        }
-        finally { File.Delete(file); }
+        var result = new AutonomousMatchRunner().Run(settings, TextWriter.Null, new Pilot());
+        Assert.Equal(2, result.Players.Count);
     }
 }
