@@ -11,6 +11,22 @@ public sealed class GenerationTests
     private static string Specification => Path.Combine(AppContext.BaseDirectory, "codegen", "actions.json");
 
     [Fact]
+    public void DifferentPipelineCanSupplyItsOwnContract()
+    {
+        var temp = Directory.CreateTempSubdirectory();
+        try
+        {
+            var spec = Path.Combine(temp.FullName, "actions.json");
+            File.Copy(Specification, spec);
+            File.WriteAllText(Path.Combine(temp.FullName, "rules.json"), """{"pipeline":[{"name":"Advance"}]}""");
+            Assert.Throws<InvalidDataException>(() => new CodeGenerator().Generate(Templates, spec));
+            var generator = new CodeGenerator(stages => Assert.Equal("Advance", Assert.Single(stages).Name));
+            Assert.Contains("tick.Advance();", generator.Generate(Templates, spec)["MatchPipeline.g.cs"]);
+        }
+        finally { temp.Delete(true); }
+    }
+
+    [Fact]
     public void GeneratesThreeFilesForEachActionAndSharedMapping()
     {
         var result = new CodeGenerator().Generate(Templates, Specification);

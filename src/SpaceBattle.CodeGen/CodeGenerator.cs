@@ -3,6 +3,13 @@ namespace SpaceBattle.CodeGen;
 /// <summary>Согласует проверку спецификаций, генерацию и запись файлов.</summary>
 public sealed class CodeGenerator
 {
+    private readonly Action<IReadOnlyList<RuleStageSpec>> _validatePipeline;
+
+    public CodeGenerator() : this(MatchPipelineValidator.Validate) { }
+
+    public CodeGenerator(Action<IReadOnlyList<RuleStageSpec>> validatePipeline) =>
+        _validatePipeline = validatePipeline ?? throw new ArgumentNullException(nameof(validatePipeline));
+
     /// <summary>Читает спецификации и шаблоны и возвращает все файлы, не записывая их на диск.</summary>
     public IReadOnlyDictionary<string, string> Generate(string templateDirectory, string specificationPath)
     {
@@ -11,6 +18,7 @@ public sealed class CodeGenerator
         var rulesPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(specificationPath))!, "rules.json");
         var actions = SpecificationValidator.Actions(SpecificationReader.Read(specificationPath));
         var stages = SpecificationValidator.Rules(SpecificationReader.Read(rulesPath));
+        _validatePipeline(stages);
         return TemplateRenderer.Render(actions, stages,
             name => File.ReadAllText(Path.Combine(templateDirectory, name)));
     }
