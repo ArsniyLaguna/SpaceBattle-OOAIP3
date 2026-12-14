@@ -44,7 +44,7 @@ internal sealed class ProjectileService(MatchWorld world, IDamageService damage)
     {
         if (ship.Fire())
         {
-            _torpedoes.Add(new Torpedo(ship, world.Ships.Values, world.Rules.ShipRadius));
+            _torpedoes.Add(new Torpedo(ship, world.Ships, world.Rules.ShipRadius));
             world.Log("fire", ship);
         }
     }
@@ -55,7 +55,7 @@ internal sealed class ProjectileService(MatchWorld world, IDamageService damage)
             var start = torpedo.Position;
             var end = start.Step(torpedo.HeadingDegrees, world.Rules.TorpedoSpeed);
             var boundary = world.BoundaryFraction(start, end);
-            var targets = world.Ships.Values.Where(ship => ship != torpedo.Owner && torpedo.CanHit(ship, start, world.Rules.ShipRadius))
+            var targets = world.Ships.Where(ship => ship != torpedo.Owner && torpedo.CanHit(ship, start, world.Rules.ShipRadius))
                 .Select(ship => (Ship: ship, Hit: Geometry.HitFraction(start, end, ship.Position, world.Rules.ShipRadius)))
                 .Where(x => x.Hit.HasValue).OrderBy(x => x.Hit).ToArray();
             var firstHit = targets.Length > 0 ? targets[0].Hit : null;

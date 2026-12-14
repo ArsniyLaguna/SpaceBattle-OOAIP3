@@ -7,7 +7,7 @@ internal sealed class MeteorService(MatchWorld world, IDamageService damage)
     {
         if (world.Outside(center)) throw new InvalidOperationException("Точка метеорита за пределами карты.");
         world.Log("meteor", null, center);
-        var targets = world.Ships.Values.Where(s => InRange(s.Position, center)).ToArray();
+        var targets = world.Ships.Where(s => InRange(s.Position, center)).ToArray();
         foreach (var target in targets) damage.Apply(target, world.Rules.MaxHull, null);
     }
     private bool InRange(Cell position, Cell center)

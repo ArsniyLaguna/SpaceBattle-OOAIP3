@@ -19,19 +19,19 @@ internal sealed class MatchTickContext(
     public void ExecuteOrders() => orders.Execute();
 
     public void AdvanceProjectiles() => projectiles.Advance();
-    public void TickClock() => world.Elapsed++;
+    public void TickClock() => world.AdvanceTime();
     public void ApplyMeteor() => meteors.Apply(meteorPosition(Elapsed));
 
     public void DeliverSupplies()
     {
-        foreach (var ship in world.Ships.Values)
+        foreach (var ship in world.Ships)
             if (ship.Deliver(Elapsed)) world.Log("supply-delivered", ship);
     }
 
     public void RecordResult()
     {
-        Result = new MatchResult(world.Scores[0], world.Scores[1],
-            world.Ships.Values.Select(ship => new PlayerResult(ship.Player, ship.Team, ship.Kills, ship.Deaths)).ToList().AsReadOnly());
+        Result = new MatchResult(world.ScoreA, world.ScoreB,
+            world.Ships.Select(ship => new PlayerResult(ship.Player, ship.Team, ship.Kills, ship.Deaths)).ToList().AsReadOnly());
         world.Log("match-ended", null, default);
     }
 }

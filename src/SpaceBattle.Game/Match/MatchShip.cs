@@ -11,12 +11,12 @@ internal sealed class MatchShip
     public string Player { get; }
     public int Team { get; }
     public Cell Spawn { get; }
-    public Cell Position { get; set; }
+    public Cell Position { get; private set; }
     public double HeadingDegrees { get; private set; }
     public int Hull { get; private set; }
     public int Fuel { get; private set; }
     public int Ammo { get; private set; }
-    public int Kills { get; set; }
+    public int Kills { get; private set; }
     public int Deaths { get; private set; }
     public int? DeliveryAt { get; private set; }
     public int SupplyReadyAt { get; private set; }
@@ -24,6 +24,21 @@ internal sealed class MatchShip
     public PlayerState State() => new(Player, Team, Position, Spawn, HeadingDegrees, Hull, Fuel, Ammo, Kills, Deaths, DeliveryAt, SupplyReadyAt);
     public void Turn() => HeadingDegrees = (HeadingDegrees + _rules.TurnDegrees) % 360;
     public void TurnLeft() => HeadingDegrees = (HeadingDegrees - _rules.TurnDegrees + 360) % 360;
+    private sealed class LinearTarget(MatchShip ship, Cell velocity) : ILinearMovable
+    {
+        public Cell Position { get => ship.Position; set => ship.Position = value; }
+        public Cell Velocity { get; } = velocity;
+    }
+
+    public bool TryMove(Cell velocity)
+    {
+        if (!SpendFuel()) return false;
+        new LinearMoveCommand(new LinearTarget(this, velocity)).Execute();
+        return true;
+    }
+
+    public void RegisterKill() => Kills++;
+
     public bool SpendFuel()
     {
         if (Fuel < _rules.FuelPerMove) return false;

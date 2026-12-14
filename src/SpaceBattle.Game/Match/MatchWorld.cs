@@ -12,11 +12,22 @@ internal sealed class MatchWorld
         if (_obstacles.Any(Outside)) throw new ArgumentException("Препятствие за границей карты.");
     }
     public MatchRules Rules { get; }
-    public Dictionary<string, MatchShip> Ships { get; } = new(StringComparer.Ordinal);
-    public int[] Scores { get; } = new int[2];
-    public int Elapsed { get; set; }
+    private readonly Dictionary<string, MatchShip> _ships = new(StringComparer.Ordinal);
+    public IEnumerable<MatchShip> Ships => _ships.Values;
+    public MatchShip FindShip(string player) => _ships[player];
+
+    public int ScoreA { get; private set; }
+    public int ScoreB { get; private set; }
+    public int Elapsed { get; private set; }
+    public void AdvanceTime() => Elapsed++;
+
+    public void AwardOpponentOf(MatchShip victim)
+    {
+        if (victim.Team == 0) ScoreB += Rules.ScorePerDeath;
+        else ScoreA += Rules.ScorePerDeath;
+    }
+
     public bool Outside(Cell p) => p.X < 0 || p.Y < 0 || p.X > Rules.Width - 1 || p.Y > Rules.Height - 1;
-    public bool ObstacleAt(Cell p) => _obstacles.Contains(p);
     public IEnumerable<Cell> Obstacles => _obstacles;
     public bool Boundary(Cell p) => Outside(p) || p.X <= 0 || p.Y <= 0 || p.X >= Rules.Width - 1 || p.Y >= Rules.Height - 1;
     /// <summary>Доля пути до первого касания границы, либо null, если её нет.</summary>
@@ -42,9 +53,9 @@ internal sealed class MatchWorld
         if (_obstacles.Any(obstacle => DistanceSquared(obstacle, spawn) <= obstacleDistance * obstacleDistance))
             throw new ArgumentException("Препятствие пересекает место появления корабля.");
         var shipDistance = 2 * Rules.ShipRadius;
-        if (Ships.Values.Any(ship => DistanceSquared(ship.Position, spawn) <= shipDistance * shipDistance))
+        if (Ships.Any(ship => DistanceSquared(ship.Position, spawn) <= shipDistance * shipDistance))
             throw new ArgumentException("Начальные позиции кораблей пересекаются.");
-        Ships.Add(player, new MatchShip(player, team, spawn, Rules));
+        _ships.Add(player, new MatchShip(player, team, spawn, Rules));
     }
     public void Log(string kind, MatchShip? ship, Cell at) => _events.Add(new GameEvent(Elapsed, kind, ship?.Player, at));
     public void Log(string kind, MatchShip ship) => Log(kind, ship, ship.Position);
