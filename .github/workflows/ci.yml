@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
   verify:
@@ -45,10 +44,26 @@ jobs:
           name: coverage-report
           path: TestResults/**/coverage.cobertura.xml
           if-no-files-found: warn
-      - name: Publish coverage to Codecov
-        uses: codecov/codecov-action@671740ac38dd9b0130fbe1cec585b89eea48d3de # v5.5.2
+      - name: Show per-module coverage
+        run: |
+          python3 - <<'PYTHON' >> "$GITHUB_STEP_SUMMARY"
+          import xml.etree.ElementTree as ET
+          report = ET.parse("TestResults/coverage.xml")
+          print("## Покрытие тестами")
+          print("| Сборка | Строки | Ветвления |")
+          print("|---|---:|---:|")
+          for item in report.findall("./packages/package"):
+              lines = float(item.attrib["line-rate"])
+              branches = float(item.attrib["branch-rate"])
+              print(f"| {item.attrib['name']} | {lines:.2%} | {branches:.2%} |")
+          PYTHON
+      - name: Run autonomous demo
+        run: dotnet run --no-build --project src/SpaceBattle.Demo > match.log
+      - name: Save match log and statistics
+        uses: actions/upload-artifact@v4
         with:
-          use_oidc: true
-          files: TestResults/coverage.xml
-          disable_search: true
-          fail_ci_if_error: true
+          name: match
+          path: |
+            match.log
+            match-result.json
+          if-no-files-found: error
