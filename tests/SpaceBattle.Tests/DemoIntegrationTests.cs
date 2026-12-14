@@ -30,6 +30,26 @@ public sealed class DemoIntegrationTests
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }
 
+    [Theory]
+    [InlineData(45, PlayerAction.TurnRight)]
+    [InlineData(315, PlayerAction.TurnLeft)]
+    public void PilotAlignsWithDiagonalAndMoves(double degrees, PlayerAction turn)
+    {
+        var settings = GameSettings.Load(Path.Combine(AppContext.BaseDirectory, "config", "match.json"));
+        var rules = settings.Match with
+        {
+            TeamSize = 1, TurnDegrees = degrees,
+            TeamASpawnPoints = [new(1, 1)], TeamBSpawnPoints = [new(7, 7)]
+        };
+        var pilot = new SimplePilot(rules, 1);
+        var match = new BattleMatch(["A"], ["B"], rules, _ => new(0, 0));
+        Assert.Equal(turn, pilot.Decide("A", match.Observe()));
+        match.Submit("A", turn);
+        match.Tick();
+        Assert.Equal(45, match.Players[0].HeadingDegrees);
+        Assert.Equal(PlayerAction.Move, pilot.Decide("A", match.Observe()));
+    }
+
     [Fact]
     public void ControllerUsesBothDirectionsAndRequestsSupply()
     {

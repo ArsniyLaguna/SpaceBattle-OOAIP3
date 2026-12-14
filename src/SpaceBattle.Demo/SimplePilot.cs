@@ -25,10 +25,15 @@ public sealed class SimplePilot : IPlayerController
             .OrderBy(p => DistanceSquared(p.Position, self.Position)).First();
         var dx = target.Position.X - self.Position.X;
         var dy = target.Position.Y - self.Position.Y;
-        var desired = Math.Abs(dx) >= Math.Abs(dy) ? (dx >= 0 ? 0.0 : 180.0) : (dy >= 0 ? 90.0 : 270.0);
-        var delta = (desired - self.HeadingDegrees + 540) % 360 - 180;
-        // Допуск учитывает размер настраиваемого шага поворота.
-        if (Math.Abs(delta) > _rules.TurnDegrees / 2) return delta > 0 ? PlayerAction.TurnRight : PlayerAction.TurnLeft;
+        if (dx != 0 || dy != 0)
+        {
+            var desired = Math.Atan2(dy, dx) * 180 / Math.PI;
+            var delta = Math.IEEERemainder(desired - self.HeadingDegrees, 360);
+            var step = Math.IEEERemainder(_rules.TurnDegrees, 360);
+            // Выбираем ближайший курс. При равных отклонениях сохраняем текущий.
+            if (step != 0 && Math.Abs(delta) > Math.Abs(step) / 2)
+                return delta * step > 0 ? PlayerAction.TurnRight : PlayerAction.TurnLeft;
+        }
         return observation.Elapsed % _moveEveryTicks == 0 ? PlayerAction.Move : PlayerAction.Fire;
     }
     private static double DistanceSquared(Cell a, Cell b) => (a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y);
