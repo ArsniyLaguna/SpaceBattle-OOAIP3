@@ -66,7 +66,7 @@ public sealed record MatchRules
         {
             var points = TeamASpawnPoints.Concat(TeamBSpawnPoints).ToArray();
             if (TeamASpawnPoints.Count != TeamSize || TeamBSpawnPoints.Count != TeamSize ||
-                points.Any(p => !double.IsFinite(p.X) || !double.IsFinite(p.Y) || p.X < 0 || p.Y < 0 || p.X > Width - 1 || p.Y > Height - 1) ||
+                points.Any(p => p.IsOutside(Width, Height)) ||
                 points.Distinct().Count() != points.Length)
                 throw new ArgumentException("Некорректные точки появления.");
         }
@@ -76,6 +76,9 @@ public sealed record MatchRules
 /// <summary>Координаты с дробной частью. Угол: 0° вправо, 90° вниз.</summary>
 public readonly record struct Cell(double X, double Y)
 {
+    internal bool IsOutside(int width, int height) =>
+        !double.IsFinite(X) || !double.IsFinite(Y) || X < 0 || Y < 0 || X > width - 1 || Y > height - 1;
+
     public static Cell Velocity(double degrees, double distance)
     {
         var radians = degrees * Math.PI / 180.0;

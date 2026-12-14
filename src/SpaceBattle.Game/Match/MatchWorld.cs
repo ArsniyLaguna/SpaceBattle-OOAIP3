@@ -27,7 +27,7 @@ internal sealed class MatchWorld
         else ScoreA += Rules.ScorePerDeath;
     }
 
-    public bool Outside(Cell p) => p.X < 0 || p.Y < 0 || p.X > Rules.Width - 1 || p.Y > Rules.Height - 1;
+    public bool Outside(Cell p) => p.IsOutside(Rules.Width, Rules.Height);
     public IEnumerable<Cell> Obstacles => _obstacles;
     public bool Boundary(Cell p) => Outside(p) || p.X <= 0 || p.Y <= 0 || p.X >= Rules.Width - 1 || p.Y >= Rules.Height - 1;
     /// <summary>Доля пути до первого касания границы, либо null, если её нет.</summary>

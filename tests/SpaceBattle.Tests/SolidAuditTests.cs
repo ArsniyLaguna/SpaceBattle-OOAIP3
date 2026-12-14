@@ -71,10 +71,14 @@ public sealed class SolidAuditTests
         Assert.NotNull(match.Result);
     }
 
-    [Fact]
-    public void InvalidObstacleRejected()
+    [Theory]
+    [InlineData(double.NaN, 1)]
+    [InlineData(1, double.NaN)]
+    [InlineData(double.PositiveInfinity, 1)]
+    [InlineData(1, double.NegativeInfinity)]
+    public void InvalidObstacleRejected(double x, double y)
     {
-        Assert.ThrowsAny<ArgumentException>(() => new BattleMatch(["A"], ["B"], Rules, _ => new(5,5), [new(double.NaN, 1)]));
+        Assert.ThrowsAny<ArgumentException>(() => new BattleMatch(["A"], ["B"], Rules, _ => new(5,5), [new(x, y)]));
     }
 
     [Fact]
