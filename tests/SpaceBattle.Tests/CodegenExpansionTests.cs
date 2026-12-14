@@ -113,6 +113,7 @@ public sealed class CodegenExpansionTests
     [InlineData("duplicate-name")]
     [InlineData("duplicate-code")]
     [InlineData("unknown-field")]
+    [InlineData("unknown-argument")]
     [InlineData("unknown-receiver")]
     [InlineData("missing-effects")]
     public void InvalidRealActionDescriptionsAreRejectedBeforeWriting(string mutation)
@@ -125,6 +126,7 @@ public sealed class CodegenExpansionTests
             case "duplicate-name": actions[1]!["name"] = "move"; break;
             case "duplicate-code": actions[1]!["code"] = actions[0]!["code"]!.GetValue<int>(); break;
             case "unknown-field": actions[0]!["metod"] = "Move"; break;
+            case "unknown-argument": actions[0]!["effects"]![0]!["args"]![0] = "unknown"; break;
             case "unknown-receiver": actions[0]!["effects"]![0]!["receiver"] = "missing"; break;
             case "missing-effects": actions[0]!["effects"] = new JsonArray(); break;
             default: throw new ArgumentOutOfRangeException(nameof(mutation));
