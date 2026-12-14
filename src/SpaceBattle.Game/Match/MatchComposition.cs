@@ -27,7 +27,7 @@ internal static class MatchComposition
         var scope = new Scope(SharedIoc.Root);
         scope.Register(nameof(MatchWorld), world);
         scope.Register(nameof(ProjectileService), projectiles);
-        scope.Register(nameof(MovementService), new MovementService(world, damage, projectiles));
+        scope.Register(nameof(MovementService), new MovementService(world, damage, projectiles.Contacts));
         scope.Seal();
         ActionCommands.ValidateDependencies(scope);
         var orders = new OrderProcessor(world, new MatchActionFactory(SharedIoc));

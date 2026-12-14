@@ -35,6 +35,34 @@ public sealed class ProductRegressionTests
     }
 
     [Fact]
+    public void ObstacleBlocksShipBeforeItReachesTheProjectile()
+    {
+        var match = new BattleMatch(["A"], ["B"], Duel with
+        {
+            TeamBSpawnPoints = [new(6, 5)], ShipSpeed = 5
+        }, _ => new(0, 0), [new(4, 5)]);
+        match.Submit("A", PlayerAction.Fire);
+        match.Tick();
+        match.Submit("B", PlayerAction.Move);
+        match.Tick();
+        Assert.Equal(1, match.Players[1].Deaths);
+        Assert.Equal(0, match.Players[0].Kills);
+        Assert.Equal(new Cell(3, 5), Assert.Single(match.Observe().Torpedoes).Position);
+    }
+
+    [Fact]
+    public void AShipCannotCatchItsOwnProjectile()
+    {
+        var match = Game(Duel with { TeamBSpawnPoints = [new(9, 5)] });
+        match.Submit("A", PlayerAction.Fire);
+        match.Tick();
+        match.Submit("A", PlayerAction.Move);
+        match.Tick();
+        Assert.Equal(0, match.Players[0].Deaths);
+        Assert.Equal(1, match.TorpedoCount);
+    }
+
+    [Fact]
     public void ProjectileOnWallCannotTravelAlongIt()
     {
         var match = Game(Duel with { TeamASpawnPoints = [new(1, 0)], TeamBSpawnPoints = [new(2, 0)] });
