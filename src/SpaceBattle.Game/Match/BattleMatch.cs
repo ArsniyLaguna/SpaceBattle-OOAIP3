@@ -3,6 +3,7 @@ namespace SpaceBattle.Game.Match;
 /// <summary>Координирует ввод, игровые службы, время и результат одного матча.</summary>
 public sealed class BattleMatch
 {
+    private bool _executing;
     private readonly MatchWorld _world;
     private readonly ProjectileService _projectiles;
     private readonly MatchTickContext _tick;
@@ -46,16 +47,23 @@ public sealed class BattleMatch
     public void Submit(string player, PlayerAction action)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(player);
-        if (Result is not null || Faulted) throw new InvalidOperationException("Матч завершён или остановлен из-за ошибки.");
+        EnsureReady();
         if (!_world.Ships.ContainsKey(player)) throw new KeyNotFoundException("Игрок не участвует в матче.");
         if (!Enum.IsDefined(action)) throw new ArgumentOutOfRangeException(nameof(action));
         if (_orders.Count(order => order.Player == player) >= _world.Rules.MaxActionsPerPlayerPerTick)
             throw new InvalidOperationException("Достигнут лимит команд игрока на такт.");
         _orders.Add((player, action));
     }
+    private void EnsureReady()
+    {
+        if (_executing || Result is not null || Faulted)
+            throw new InvalidOperationException("Матч выполняет такт, завершён или остановлен из-за ошибки.");
+    }
+
     public IReadOnlyList<GameEvent> Tick()
     {
-        if (Result is not null || Faulted) throw new InvalidOperationException("Матч завершён или остановлен из-за ошибки.");
+        EnsureReady();
+        _executing = true;
         try
         {
             _world.ClearEvents();
@@ -64,5 +72,6 @@ public sealed class BattleMatch
             return _world.Events();
         }
         catch { Faulted = true; throw; } // Частично выполненный такт нельзя безопасно повторить.
+        finally { _executing = false; }
     }
 }
