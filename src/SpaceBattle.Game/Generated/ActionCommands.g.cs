@@ -8,11 +8,18 @@ internal static class ActionCommands
 {
     public static void Register(Scope root)
     {
-        root.RegisterFactory<ICommand>("command.Move", (scope, args) => MoveRegistration.Create(ShipArgument(args), scope.Resolve<MovementService>("movement")));
-        root.RegisterFactory<ICommand>("command.TurnLeft", (scope, args) => TurnLeftRegistration.Create(ShipArgument(args), scope.Resolve<MatchWorld>("world")));
-        root.RegisterFactory<ICommand>("command.TurnRight", (scope, args) => TurnRightRegistration.Create(ShipArgument(args), scope.Resolve<MatchWorld>("world")));
-        root.RegisterFactory<ICommand>("command.Fire", (scope, args) => FireRegistration.Create(ShipArgument(args), scope.Resolve<ProjectileService>("projectiles")));
-        root.RegisterFactory<ICommand>("command.RequestSupply", (scope, args) => RequestSupplyRegistration.Create(ShipArgument(args), scope.Resolve<MatchWorld>("world")));
+        root.RegisterFactory<ICommand>("command.Move", (scope, args) => MoveRegistration.Create(ShipArgument(args), scope.Resolve<MovementService>(nameof(MovementService))));
+        root.RegisterFactory<ICommand>("command.TurnLeft", (scope, args) => TurnLeftRegistration.Create(ShipArgument(args), scope.Resolve<MatchWorld>(nameof(MatchWorld))));
+        root.RegisterFactory<ICommand>("command.TurnRight", (scope, args) => TurnRightRegistration.Create(ShipArgument(args), scope.Resolve<MatchWorld>(nameof(MatchWorld))));
+        root.RegisterFactory<ICommand>("command.Fire", (scope, args) => FireRegistration.Create(ShipArgument(args), scope.Resolve<ProjectileService>(nameof(ProjectileService))));
+        root.RegisterFactory<ICommand>("command.RequestSupply", (scope, args) => RequestSupplyRegistration.Create(ShipArgument(args), scope.Resolve<MatchWorld>(nameof(MatchWorld))));
+    }
+
+    public static void ValidateDependencies(Scope scope)
+    {
+        _ = scope.Resolve<MatchWorld>(nameof(MatchWorld));
+        _ = scope.Resolve<MovementService>(nameof(MovementService));
+        _ = scope.Resolve<ProjectileService>(nameof(ProjectileService));
     }
 
     public static ICommand Create(Ioc ioc, MatchShip ship, PlayerAction action)

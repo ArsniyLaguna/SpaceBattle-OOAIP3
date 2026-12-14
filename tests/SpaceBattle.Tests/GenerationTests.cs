@@ -34,6 +34,23 @@ public sealed class GenerationTests
         Assert.Throws<ArgumentNullException>(() => new CodeGenerator(null!));
 
     [Fact]
+    public void RenamingLocalAdapterVariablePreservesServiceKeys()
+    {
+        var temp = Directory.CreateTempSubdirectory();
+        try
+        {
+            var spec = Path.Combine(temp.FullName, "actions.json");
+            File.Copy(Path.Combine(Path.GetDirectoryName(Specification)!, "rules.json"), Path.Combine(temp.FullName, "rules.json"));
+            File.WriteAllText(spec, File.ReadAllText(Specification).Replace("movement", "drive"));
+            var generator = new CodeGenerator();
+            var renamed = generator.Generate(Templates, spec);
+            Assert.Contains("drive.Move(ship)", renamed["Move.Adapter.g.cs"]);
+            Assert.Equal(generator.Generate(Templates, Specification)["ActionCommands.g.cs"], renamed["ActionCommands.g.cs"]);
+        }
+        finally { temp.Delete(true); }
+    }
+
+    [Fact]
     public void DifferentPipelineCanSupplyItsOwnContract()
     {
         var temp = Directory.CreateTempSubdirectory();

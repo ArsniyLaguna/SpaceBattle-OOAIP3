@@ -30,15 +30,23 @@ internal static class TemplateRenderer
         EnsureNoPlaceholders(enumContent, "Enum");
         result.Add("PlayerActions.g.cs", enumContent);
 
+        var services = new SortedSet<string>(StringComparer.Ordinal);
         var registrations = string.Join("\n        ", actions.Select(action =>
         {
-            var parameters = action.AdapterParams.Split(',').Select(part => part.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToArray();
-            var arguments = parameters.Select(parameter => parameter[1] == "ship"
-                ? "ShipArgument(args)"
-                : $"scope.Resolve<{parameter[0]}>(\"{parameter[1]}\")");
+            var parameters = action.AdapterParams.Split(',').Select(part => part.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries));
+            var arguments = parameters.Select(parameter =>
+            {
+                if (parameter[1] == "ship") return "ShipArgument(args)";
+                var type = parameter[0];
+                var resolve = $"scope.Resolve<{type}>(nameof({type}))";
+                services.Add(resolve);
+                return resolve;
+            });
             return $"root.RegisterFactory<ICommand>(\"command.{action.Action}\", (scope, args) => {action.Action}Registration.Create({string.Join(", ", arguments)}));";
         }));
-        var mappingContent = mappingTemplate.Replace("{{Registrations}}", registrations, StringComparison.Ordinal);
+        var mappingContent = mappingTemplate
+            .Replace("{{Registrations}}", registrations, StringComparison.Ordinal)
+            .Replace("{{Dependencies}}", string.Join("\n        ", services.Select(service => $"_ = {service};")), StringComparison.Ordinal);
         EnsureNoPlaceholders(mappingContent, "Mapping");
         result.Add("ActionCommands.g.cs", mappingContent);
 

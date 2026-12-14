@@ -25,10 +25,11 @@ internal static class MatchComposition
         var projectiles = new ProjectileService(world, damage);
         var meteors = new MeteorService(world, damage);
         var scope = new Scope(SharedIoc.Root);
-        scope.Register("world", world);
-        scope.Register("projectiles", projectiles);
-        scope.Register("movement", new MovementService(world, damage, projectiles));
+        scope.Register(nameof(MatchWorld), world);
+        scope.Register(nameof(ProjectileService), projectiles);
+        scope.Register(nameof(MovementService), new MovementService(world, damage, projectiles));
         scope.Seal();
+        ActionCommands.ValidateDependencies(scope);
         return new Components(world, projectiles, meteors, new MatchActionFactory(SharedIoc), SharedIoc, scope);
     }
 }
