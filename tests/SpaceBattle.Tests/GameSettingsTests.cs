@@ -54,6 +54,13 @@ public sealed class GameSettingsTests
     }
 
     [Theory]
+    [InlineData("deliverySeconds", int.MaxValue)]
+    [InlineData("deliveryCooldown", int.MaxValue)]
+    [InlineData("scorePerDeath", int.MaxValue)]
+    [InlineData("ammoPerShot", 11)]
+    [InlineData("fuelPerMove", 101)]
+    [InlineData("shipSpeed", 1e-14)]
+    [InlineData("torpedoSpeed", 1e-14)]
     [InlineData("shipSpeed", 0)]
     [InlineData("torpedoSpeed", -1)]
     [InlineData("shipRadius", 0)]
@@ -75,6 +82,24 @@ public sealed class GameSettingsTests
             // Дробное значение в целочисленном поле может быть отклонено JSON-парсером раньше валидации.
             var error = Record.Exception(() => GameSettings.Load(path));
             Assert.True(error is ArgumentOutOfRangeException or JsonException);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Theory]
+    [InlineData("x")]
+    [InlineData("y")]
+    public void CoordinatesRequireBothComponents(string missing)
+    {
+        var json = JsonNode.Parse(File.ReadAllText(Source))!;
+        var point = new JsonObject { ["x"] = 1, ["y"] = 2 };
+        point.Remove(missing);
+        json["demo"]!["obstacles"] = new JsonArray(point);
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, json.ToJsonString());
+            Assert.Throws<JsonException>(() => GameSettings.Load(path));
         }
         finally { File.Delete(path); }
     }

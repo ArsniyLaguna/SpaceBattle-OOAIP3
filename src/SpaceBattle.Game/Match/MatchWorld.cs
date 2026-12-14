@@ -22,8 +22,8 @@ internal sealed class MatchWorld
 
     public void AwardOpponentOf(MatchShip victim)
     {
-        if (victim.Team == 0) ScoreB += Rules.ScorePerDeath;
-        else ScoreA += Rules.ScorePerDeath;
+        if (victim.Team == 0) ScoreB = checked(ScoreB + Rules.ScorePerDeath);
+        else ScoreA = checked(ScoreA + Rules.ScorePerDeath);
     }
 
     public void AddShip(string player, int team, Cell spawn)

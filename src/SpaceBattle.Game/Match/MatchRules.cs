@@ -47,19 +47,72 @@ public sealed record MatchRules
 
     public void Validate()
     {
-        if (Duration < 1 || TeamSize < 1 || Width < 5 || Height < TeamSize || MaxHull < 1 ||
-            MaxFuel < 1 || MaxAmmo < 1 || FuelPerMove < 1 || TorpedoDamage < 0 || AmmoPerShot < 1 || ScorePerDeath < 0 || CollisionDamage < 0 ||
-            !double.IsFinite(InitialHullFraction) || InitialHullFraction <= 0 || InitialHullFraction > 1 ||
-            Math.Floor(MaxHull * InitialHullFraction) < 1 ||
-            DeliverySeconds < 1 || DeliveryCooldown < 0 ||
-            MeteorInterval < 1 || MeteorRadius < 0 || !Enum.IsDefined(MeteorShape) || MaxActionsPerPlayerPerTick < 1 || SpawnInset < 0 || SpawnInset >= Width / 2 ||
-            !double.IsFinite(ShipSpeed) || ShipSpeed <= 0 || !double.IsFinite(TorpedoSpeed) || TorpedoSpeed <= 0 ||
-            !double.IsFinite(TurnDegrees) || TurnDegrees <= 0 || TurnDegrees > 360 ||
-            !double.IsFinite(ShipRadius) || ShipRadius <= 0 || !double.IsFinite(ObstacleRadius) || ObstacleRadius <= 0 ||
-            !double.IsFinite(InitialFuelFraction) || InitialFuelFraction < 0 || InitialFuelFraction > 1 ||
-            !double.IsFinite(InitialAmmoFraction) || InitialAmmoFraction < 0 || InitialAmmoFraction > 1 ||
-            !double.IsFinite(TeamAInitialHeadingDegrees) || !double.IsFinite(TeamBInitialHeadingDegrees))
-            throw new ArgumentOutOfRangeException(nameof(MatchRules), "Некорректные настройки матча.");
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(Duration);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(TeamSize);
+        ArgumentOutOfRangeException.ThrowIfLessThan(Width, 5);
+        ArgumentOutOfRangeException.ThrowIfLessThan(Height, TeamSize);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxHull);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxActionsPerPlayerPerTick);
+        ArgumentOutOfRangeException.ThrowIfNegative(TorpedoDamage);
+        ArgumentOutOfRangeException.ThrowIfNegative(ScorePerDeath);
+        if (CollisionDamage < 0) throw new ArgumentOutOfRangeException(nameof(CollisionDamage));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MeteorInterval);
+        ArgumentOutOfRangeException.ThrowIfNegative(MeteorRadius);
+        if (!Enum.IsDefined(MeteorShape)) throw new ArgumentOutOfRangeException(nameof(MeteorShape));
+        ArgumentOutOfRangeException.ThrowIfNegative(SpawnInset);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(SpawnInset, Width / 2);
+        ValidateResources();
+        ValidateLimits();
+        ValidateGeometry();
+        ValidateSpawns();
+    }
+
+    private void ValidateResources()
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxAmmo);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxFuel);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(AmmoPerShot);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(FuelPerMove);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(AmmoPerShot, MaxAmmo);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(FuelPerMove, MaxFuel);
+        if (!(InitialHullFraction <= 1 && MaxHull * InitialHullFraction >= 1))
+            throw new ArgumentOutOfRangeException(nameof(InitialHullFraction));
+        if (!(InitialFuelFraction >= 0 && InitialFuelFraction <= 1))
+            throw new ArgumentOutOfRangeException(nameof(InitialFuelFraction));
+        if (!(InitialAmmoFraction >= 0 && InitialAmmoFraction <= 1))
+            throw new ArgumentOutOfRangeException(nameof(InitialAmmoFraction));
+    }
+
+    private void ValidateLimits()
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(DeliverySeconds);
+        ArgumentOutOfRangeException.ThrowIfNegative(DeliveryCooldown);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(DeliverySeconds, int.MaxValue - Duration);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(DeliveryCooldown, int.MaxValue - Duration);
+
+        // Один приказ может поразить сразу всю команду, как и один метеорит.
+        // Широкая арифметика нужна для самой проверки предельных настроек.
+        var orders = (System.Numerics.BigInteger)2 * TeamSize * MaxActionsPerPlayerPerTick * Duration;
+        var deaths = (orders + Duration / MeteorInterval) * TeamSize;
+        if (deaths > int.MaxValue || deaths * ScorePerDeath > int.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(ScorePerDeath), "Возможное переполнение статистики матча.");
+    }
+
+    private void ValidateGeometry()
+    {
+        if (!double.IsFinite(ShipSpeed) || ShipSpeed < Cell.Resolution)
+            throw new ArgumentOutOfRangeException(nameof(ShipSpeed));
+        if (!double.IsFinite(TorpedoSpeed) || TorpedoSpeed < Cell.Resolution)
+            throw new ArgumentOutOfRangeException(nameof(TorpedoSpeed));
+        if (!(TurnDegrees > 0 && TurnDegrees <= 360)) throw new ArgumentOutOfRangeException(nameof(TurnDegrees));
+        if (!double.IsFinite(ShipRadius) || ShipRadius <= 0) throw new ArgumentOutOfRangeException(nameof(ShipRadius));
+        if (!double.IsFinite(ObstacleRadius) || ObstacleRadius <= 0) throw new ArgumentOutOfRangeException(nameof(ObstacleRadius));
+        if (!double.IsFinite(TeamAInitialHeadingDegrees)) throw new ArgumentOutOfRangeException(nameof(TeamAInitialHeadingDegrees));
+        if (!double.IsFinite(TeamBInitialHeadingDegrees)) throw new ArgumentOutOfRangeException(nameof(TeamBInitialHeadingDegrees));
+    }
+
+    private void ValidateSpawns()
+    {
         if ((TeamASpawnPoints is null) != (TeamBSpawnPoints is null))
             throw new ArgumentException("Точки появления должны быть заданы для обеих команд.");
         if (TeamASpawnPoints is not null && TeamBSpawnPoints is not null)
@@ -73,26 +126,6 @@ public sealed record MatchRules
     }
 }
 
-/// <summary>Координаты с дробной частью. Угол: 0° вправо, 90° вниз.</summary>
-public readonly record struct Cell(double X, double Y)
-{
-    internal bool IsOutside(int width, int height) =>
-        !double.IsFinite(X) || !double.IsFinite(Y) || X < 0 || Y < 0 || X > width - 1 || Y > height - 1;
-
-    public static Cell Velocity(double degrees, double distance)
-    {
-        var radians = degrees * Math.PI / 180.0;
-        return new Cell(Math.Cos(radians) * distance, Math.Sin(radians) * distance);
-    }
-
-    public Cell Add(Cell velocity)
-    {
-        // Округление устраняет ошибки представления для кратных 90° направлений.
-        return new Cell(Math.Round(X + velocity.X, 12), Math.Round(Y + velocity.Y, 12));
-    }
-
-    public Cell Step(double degrees, double distance) => Add(Velocity(degrees, distance));
-}
 public enum MeteorShape { Square, Circle }
 public sealed record GameEvent(int Second, string Kind, string? Player, Cell Position);
 public sealed record PlayerState(string Player, int Team, Cell Position, Cell Spawn, double HeadingDegrees, int Hull, int Fuel, int Ammo, int Kills, int Deaths, int? DeliveryAt, int SupplyReadyAt);
