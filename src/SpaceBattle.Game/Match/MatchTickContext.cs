@@ -7,8 +7,7 @@ internal sealed class MatchTickContext(
     MatchWorld world,
     ProjectileService projectiles,
     MeteorService meteors,
-    MatchActionFactory actions,
-    List<(string Player, PlayerAction Action)> orders,
+    OrderProcessor orders,
     Func<int, Cell> meteorPosition)
 {
     public int Elapsed => world.Elapsed;
@@ -17,12 +16,7 @@ internal sealed class MatchTickContext(
 
     public void Run() => MatchPipeline.Run(this);
 
-    public void ExecuteOrders()
-    {
-        var macro = new MacroCommand(orders.Select(order => actions.Create(world.Ships[order.Player], order.Action)));
-        macro.Execute();
-        orders.Clear();
-    }
+    public void ExecuteOrders() => orders.Execute();
 
     public void AdvanceProjectiles() => projectiles.Advance();
     public void TickClock() => world.Elapsed++;

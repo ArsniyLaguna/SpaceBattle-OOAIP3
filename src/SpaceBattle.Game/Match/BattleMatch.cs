@@ -1,6 +1,6 @@
 namespace SpaceBattle.Game.Match;
 
-/// <summary>Координирует ввод, игровые службы, время и результат одного матча.</summary>
+/// <summary>Управляет жизненным циклом матча. Требует последовательного доступа.</summary>
 public sealed class BattleMatch
 {
     private bool _executing;
@@ -9,50 +9,36 @@ public sealed class BattleMatch
     private readonly MatchTickContext _tick;
     private readonly Ioc _ioc;
     private readonly Scope _scope;
-    private readonly List<(string Player, PlayerAction Action)> _orders = [];
+    private readonly OrderProcessor _orders;
+    private readonly ObservationFactory _observations;
 
     public BattleMatch(IReadOnlyList<string> teamA, IReadOnlyList<string> teamB, MatchRules rules,
         Func<int, Cell> meteorPosition, IEnumerable<Cell>? obstacles = null)
     {
-        ArgumentNullException.ThrowIfNull(teamA); ArgumentNullException.ThrowIfNull(teamB);
         ArgumentNullException.ThrowIfNull(rules); ArgumentNullException.ThrowIfNull(meteorPosition);
         rules.Validate();
-        if (teamA.Count != rules.TeamSize || teamB.Count != rules.TeamSize)
-            throw new ArgumentException("В обеих командах должно быть заданное число игроков.");
-        var names = teamA.Concat(teamB).ToArray();
-        if (names.Any(string.IsNullOrWhiteSpace) || names.Distinct(StringComparer.Ordinal).Count() != names.Length)
-            throw new ArgumentException("Идентификаторы игроков должны быть непустыми и уникальными.");
+        RosterValidator.Validate(teamA, teamB, rules);
         var components = MatchComposition.Create(rules, obstacles ?? []);
         _world = components.World;
         _ioc = components.Ioc;
         _scope = components.Scope;
         _projectiles = components.Projectiles;
-        _tick = new MatchTickContext(_world, _projectiles, components.Meteors, components.Actions, _orders, meteorPosition);
-        for (var i = 0; i < rules.TeamSize; i++)
-        {
-            var row = (int)(((2L * i + 1) * rules.Height) / (2L * rules.TeamSize));
-            _world.AddShip(teamA[i], 0, rules.TeamASpawnPoints?[i] ?? new Cell(rules.SpawnInset, row));
-            _world.AddShip(teamB[i], 1, rules.TeamBSpawnPoints?[i] ?? new Cell(rules.Width - 1 - rules.SpawnInset, row));
-        }
+        _orders = new OrderProcessor(_world, components.Actions);
+        _observations = new ObservationFactory(_world, _projectiles);
+        _tick = new MatchTickContext(_world, _projectiles, components.Meteors, _orders, meteorPosition);
+        SpawnService.Place(_world, teamA, teamB);
     }
     public int Elapsed => _world.Elapsed;
     public MatchResult? Result => _tick.Result;
     public bool Faulted { get; private set; }
-    public IReadOnlyList<PlayerState> Players => _world.Ships.Values.Select(ship => ship.State()).ToList().AsReadOnly();
+    public IReadOnlyList<PlayerState> Players => _observations.Players();
     public int TorpedoCount => _projectiles.TorpedoCount;
-    public MatchObservation Observe() => new(Elapsed, _world.Scores[0], _world.Scores[1], Players, _projectiles.Snapshot(),
-        _world.Rules,
-        _world.Obstacles.ToList().AsReadOnly(), Result);
+    public MatchObservation Observe() => _observations.Create(Result);
 
     public void Submit(string player, PlayerAction action)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(player);
         EnsureReady();
-        if (!_world.Ships.ContainsKey(player)) throw new KeyNotFoundException("Игрок не участвует в матче.");
-        if (!Enum.IsDefined(action)) throw new ArgumentOutOfRangeException(nameof(action));
-        if (_orders.Count(order => order.Player == player) >= _world.Rules.MaxActionsPerPlayerPerTick)
-            throw new InvalidOperationException("Достигнут лимит команд игрока на такт.");
-        _orders.Add((player, action));
+        _orders.Submit(player, action);
     }
     private void EnsureReady()
     {
