@@ -51,6 +51,16 @@ public sealed class DemoIntegrationTests
     }
 
     [Fact]
+    public void RunnerSupportsAnIndependentMatchFactory()
+    {
+        var settings = GameSettings.Load(Path.Combine(AppContext.BaseDirectory, "config", "match.json"));
+        var rules = settings.Match with { TeamSize = 1, Duration = 1 };
+        var runner = new AutonomousMatchRunner(_ => new BattleMatch(["red"], ["blue"], rules, _ => new(0, 0)));
+        var result = runner.Run(settings, TextWriter.Null, new SimplePilot(rules, 1));
+        Assert.Equal(new[] { "red", "blue" }, result.Players.Select(p => p.Player));
+    }
+
+    [Fact]
     public void ControllerUsesBothDirectionsAndRequestsSupply()
     {
         var settings = GameSettings.Load(Path.Combine(AppContext.BaseDirectory, "config", "match.json"));

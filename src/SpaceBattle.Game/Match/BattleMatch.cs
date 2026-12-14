@@ -4,13 +4,7 @@ namespace SpaceBattle.Game.Match;
 public sealed class BattleMatch
 {
     private bool _executing;
-    private readonly MatchWorld _world;
-    private readonly ProjectileService _projectiles;
-    private readonly MatchTickContext _tick;
-    private readonly Ioc _ioc;
-    private readonly Scope _scope;
-    private readonly OrderProcessor _orders;
-    private readonly ObservationFactory _observations;
+    private readonly MatchComposition.Components _components;
 
     public BattleMatch(IReadOnlyList<string> teamA, IReadOnlyList<string> teamB, MatchRules rules,
         Func<int, Cell> meteorPosition, IEnumerable<Cell>? obstacles = null)
@@ -18,27 +12,20 @@ public sealed class BattleMatch
         ArgumentNullException.ThrowIfNull(rules); ArgumentNullException.ThrowIfNull(meteorPosition);
         rules.Validate();
         RosterValidator.Validate(teamA, teamB, rules);
-        var components = MatchComposition.Create(rules, obstacles ?? []);
-        _world = components.World;
-        _ioc = components.Ioc;
-        _scope = components.Scope;
-        _projectiles = components.Projectiles;
-        _orders = new OrderProcessor(_world, components.Actions);
-        _observations = new ObservationFactory(_world, _projectiles);
-        _tick = new MatchTickContext(_world, _projectiles, components.Meteors, _orders, meteorPosition);
-        SpawnService.Place(_world, teamA, teamB);
+        _components = MatchComposition.Create(rules, obstacles ?? [], meteorPosition);
+        SpawnService.Place(_components.World, teamA, teamB);
     }
-    public int Elapsed => _world.Elapsed;
-    public MatchResult? Result => _tick.Result;
+    public int Elapsed => _components.World.Elapsed;
+    public MatchResult? Result => _components.Tick.Result;
     public bool Faulted { get; private set; }
-    public IReadOnlyList<PlayerState> Players => _observations.Players();
-    public int TorpedoCount => _projectiles.TorpedoCount;
-    public MatchObservation Observe() => _observations.Create(Result);
+    public IReadOnlyList<PlayerState> Players => _components.Observations.Players();
+    public int TorpedoCount => _components.Projectiles.TorpedoCount;
+    public MatchObservation Observe() => _components.Observations.Create(Result);
 
     public void Submit(string player, PlayerAction action)
     {
         EnsureReady();
-        _orders.Submit(player, action);
+        _components.Orders.Submit(player, action);
     }
     private void EnsureReady()
     {
@@ -52,10 +39,10 @@ public sealed class BattleMatch
         _executing = true;
         try
         {
-            _world.ClearEvents();
-            using var currentScope = _ioc.Enter(_scope);
-            _tick.Run();
-            return _world.Events();
+            _components.World.ClearEvents();
+            using var currentScope = _components.EnterScope();
+            _components.Tick.Run();
+            return _components.World.Events();
         }
         catch { Faulted = true; throw; } // Частично выполненный такт нельзя безопасно повторить.
         finally { _executing = false; }

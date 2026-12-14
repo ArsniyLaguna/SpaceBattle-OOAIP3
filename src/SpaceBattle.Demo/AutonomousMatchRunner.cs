@@ -5,6 +5,13 @@ namespace SpaceBattle.Demo;
 
 public sealed class AutonomousMatchRunner
 {
+    private readonly Func<GameSettings, BattleMatch> _create;
+
+    public AutonomousMatchRunner() : this(DemoMatchFactory.Create) { }
+
+    public AutonomousMatchRunner(Func<GameSettings, BattleMatch> create) =>
+        _create = create ?? throw new ArgumentNullException(nameof(create));
+
     public MatchResult Run(GameSettings settings, TextWriter output, string resultPath, IPlayerController controller)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(resultPath);
@@ -22,13 +29,9 @@ public sealed class AutonomousMatchRunner
         ArgumentNullException.ThrowIfNull(output);
         var logger = new MatchLogger(output);
         ArgumentNullException.ThrowIfNull(controller);
-        var rules = settings.Match;
-        string[] Roster(string team) => Enumerable.Range(1, rules.TeamSize).Select(i => team + i).ToArray();
-        var random = new Random(settings.Demo.RandomSeed);
-        var match = new BattleMatch(Roster("A"), Roster("B"), rules,
-            _ => new Cell(random.Next(rules.Width), random.Next(rules.Height)), settings.Demo.Obstacles);
+        var match = _create(settings);
         var players = match.Players.Select(ship => ship.Player).ToArray();
-        logger.Start(rules.TeamSize);
+        logger.Start(players.Length / 2);
         while (match.Result is null)
         {
             var snapshot = match.Observe();

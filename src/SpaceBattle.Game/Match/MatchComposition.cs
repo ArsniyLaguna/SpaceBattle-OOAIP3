@@ -5,8 +5,8 @@ namespace SpaceBattle.Game.Match;
 /// <summary>Создаёт независимые службы матча под общими фабриками команд.</summary>
 internal static class MatchComposition
 {
-    internal sealed record Components(MatchWorld World, ProjectileService Projectiles, MeteorService Meteors,
-        MatchActionFactory Actions, Ioc Ioc, Scope Scope);
+    internal sealed record Components(MatchWorld World, ProjectileService Projectiles, OrderProcessor Orders,
+        ObservationFactory Observations, MatchTickContext Tick, Func<IDisposable> EnterScope);
 
     private static readonly Ioc SharedIoc = CreateIoc();
 
@@ -18,7 +18,7 @@ internal static class MatchComposition
         return new Ioc(root);
     }
 
-    public static Components Create(MatchRules rules, IEnumerable<Cell> obstacles)
+    public static Components Create(MatchRules rules, IEnumerable<Cell> obstacles, Func<int, Cell> meteorPosition)
     {
         var world = new MatchWorld(rules, obstacles);
         var damage = new DamageService(world);
@@ -30,6 +30,9 @@ internal static class MatchComposition
         scope.Register(nameof(MovementService), new MovementService(world, damage, projectiles));
         scope.Seal();
         ActionCommands.ValidateDependencies(scope);
-        return new Components(world, projectiles, meteors, new MatchActionFactory(SharedIoc), SharedIoc, scope);
+        var orders = new OrderProcessor(world, new MatchActionFactory(SharedIoc));
+        var tick = new MatchTickContext(world, projectiles, meteors, orders, meteorPosition);
+        return new Components(world, projectiles, orders, new ObservationFactory(world, projectiles),
+            tick, () => SharedIoc.Enter(scope));
     }
 }
