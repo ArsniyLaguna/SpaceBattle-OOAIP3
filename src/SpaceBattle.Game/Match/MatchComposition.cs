@@ -27,7 +27,7 @@ internal static class MatchComposition
         var scope = new Scope(SharedIoc.Root);
         scope.Register("world", world);
         scope.Register("projectiles", projectiles);
-        scope.Register("movement", new MovementService(world, damage));
+        scope.Register("movement", new MovementService(world, damage, projectiles));
         scope.Seal();
         return new Components(world, projectiles, meteors, new MatchActionFactory(SharedIoc), SharedIoc, scope);
     }

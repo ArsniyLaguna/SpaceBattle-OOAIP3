@@ -1,22 +1,30 @@
 namespace SpaceBattle.Game.Match;
 
+internal interface IProjectileContacts
+{
+    bool SurvivesCrossing(MatchShip ship, Cell end, double? blockedAt);
+}
+
 /// <summary>Проверяет траекторию и изменяет положение корабля.</summary>
-internal sealed class MovementService(MatchWorld world, IDamageService damageService)
+internal sealed class MovementService(MatchWorld world, IDamageService damageService, IProjectileContacts projectiles)
 {
     public void Move(MatchShip ship)
     {
         var start = ship.Position;
         var velocity = Cell.Velocity(ship.HeadingDegrees, world.Rules.ShipSpeed);
         var next = start.Add(velocity);
-        var boundaryHit = world.Outside(next) ? world.BoundaryFraction(start, next) : null;
-        var obstacleHit = world.Obstacles.Select(p => Geometry.HitFraction(start, next, p, world.Rules.ShipRadius + world.Rules.ObstacleRadius))
-            .Where(t => t.HasValue).Min();
+        if (next == start || ship.Fuel < world.Rules.FuelPerMove) return;
+        var boundaryHit = world.Map.Outside(next) ? world.Map.BoundaryFraction(start, next) : null;
+        var obstacleHit = world.Map.FirstObstacle(start, next, world.Rules.ShipRadius);
         var impact = world.Ships.Where(other => other != ship)
-            .Select(other => (Ship: other, Hit: Geometry.HitFraction(start, next, other.Position, 2 * world.Rules.ShipRadius)))
+            .Select(other => (Ship: other, Hit: Geometry.HitFraction(start, next, other.Position, 2 * world.Rules.ShipRadius, allowSeparation: true)))
             .Where(x => x.Hit.HasValue).OrderBy(x => x.Hit).FirstOrDefault();
         if (boundaryHit.HasValue && (!impact.Hit.HasValue || boundaryHit <= impact.Hit) &&
             (!obstacleHit.HasValue || boundaryHit <= obstacleHit)) return;
-        if (obstacleHit.HasValue && (!impact.Hit.HasValue || obstacleHit <= impact.Hit))
+        var hitsObstacle = obstacleHit.HasValue && (!impact.Hit.HasValue || obstacleHit <= impact.Hit);
+        if (!hitsObstacle && impact.Hit.HasValue && impact.Ship.Team == ship.Team) return;
+        if (!projectiles.SurvivesCrossing(ship, next, hitsObstacle ? obstacleHit : impact.Hit)) return;
+        if (hitsObstacle)
         {
             if (ship.SpendFuel()) damageService.Apply(ship, world.Rules.MaxHull, null);
             return;
@@ -27,7 +35,7 @@ internal sealed class MovementService(MatchWorld world, IDamageService damageSer
     }
     private void Collide(MatchShip ship, MatchShip other)
     {
-        if (ship.Team == other.Team || !ship.SpendFuel()) return;
+        if (!ship.SpendFuel()) return;
         var damage = world.Rules.CollisionDamage ?? world.Rules.MaxHull;
         damageService.Apply(ship, damage, other);
         damageService.Apply(other, damage, ship);

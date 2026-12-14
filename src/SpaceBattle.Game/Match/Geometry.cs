@@ -3,7 +3,7 @@ namespace SpaceBattle.Game.Match;
 /// <summary>Пересечение отрезка движения с кругом цели (доля длины отрезка).</summary>
 internal static class Geometry
 {
-    public static double? HitFraction(Cell start, Cell end, Cell center, double radius)
+    public static double? HitFraction(Cell start, Cell end, Cell center, double radius, bool allowSeparation = false)
     {
         var dx = end.X - start.X; var dy = end.Y - start.Y;
         var ox = start.X - center.X; var oy = start.Y - center.Y;
@@ -12,7 +12,7 @@ internal static class Geometry
         var b = 2 * (ox * dx + oy * dy);
         var c = ox * ox + oy * oy - radius * radius;
         // Из совпавших точек разрешаем разъехаться; не блокируем движение наружу.
-        if (c <= 0 && b >= 0) return null;
+        if (allowSeparation && c <= 0 && b >= 0) return null;
         if (c <= 0) return 0;
         var discriminant = b * b - 4 * a * c;
         if (discriminant < 0) return null;
