@@ -28,8 +28,18 @@ public sealed record MatchRules
     public required double ShipRadius { get; init; }
     public required double ObstacleRadius { get; init; }
     public required int SpawnInset { get; init; }
-    public required Cell[]? TeamASpawnPoints { get; init; }
-    public required Cell[]? TeamBSpawnPoints { get; init; }
+    private readonly IReadOnlyList<Cell>? _spawnA;
+    public required IReadOnlyList<Cell>? TeamASpawnPoints
+    {
+        get => _spawnA;
+        init => _spawnA = value?.ToList().AsReadOnly();
+    }
+    private readonly IReadOnlyList<Cell>? _spawnB;
+    public required IReadOnlyList<Cell>? TeamBSpawnPoints
+    {
+        get => _spawnB;
+        init => _spawnB = value?.ToList().AsReadOnly();
+    }
     public required double InitialFuelFraction { get; init; }
     public required double InitialAmmoFraction { get; init; }
     public required double TeamAInitialHeadingDegrees { get; init; }
@@ -55,7 +65,7 @@ public sealed record MatchRules
         if (TeamASpawnPoints is not null && TeamBSpawnPoints is not null)
         {
             var points = TeamASpawnPoints.Concat(TeamBSpawnPoints).ToArray();
-            if (TeamASpawnPoints.Length != TeamSize || TeamBSpawnPoints.Length != TeamSize ||
+            if (TeamASpawnPoints.Count != TeamSize || TeamBSpawnPoints.Count != TeamSize ||
                 points.Any(p => !double.IsFinite(p.X) || !double.IsFinite(p.Y) || p.X < 0 || p.Y < 0 || p.X > Width - 1 || p.Y > Height - 1) ||
                 points.Distinct().Count() != points.Length)
                 throw new ArgumentException("Некорректные точки появления.");

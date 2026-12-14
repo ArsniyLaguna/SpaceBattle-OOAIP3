@@ -37,11 +37,11 @@ public sealed class BattleMatch
     public int Elapsed => _world.Elapsed;
     public MatchResult? Result => _tick.Result;
     public bool Faulted { get; private set; }
-    public IReadOnlyList<PlayerState> Players => _world.Ships.Values.Select(ship => ship.State()).ToArray();
+    public IReadOnlyList<PlayerState> Players => _world.Ships.Values.Select(ship => ship.State()).ToList().AsReadOnly();
     public int TorpedoCount => _projectiles.TorpedoCount;
     public MatchObservation Observe() => new(Elapsed, _world.Scores[0], _world.Scores[1], Players, _projectiles.Snapshot(),
-        _world.Rules with { TeamASpawnPoints = _world.Rules.TeamASpawnPoints?.ToArray(), TeamBSpawnPoints = _world.Rules.TeamBSpawnPoints?.ToArray() },
-        _world.Obstacles.ToArray(), Result);
+        _world.Rules,
+        _world.Obstacles.ToList().AsReadOnly(), Result);
 
     public void Submit(string player, PlayerAction action)
     {

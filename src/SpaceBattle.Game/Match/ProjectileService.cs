@@ -39,7 +39,7 @@ internal sealed class ProjectileService(MatchWorld world, IDamageService damage)
     private readonly List<Torpedo> _torpedoes = [];
     public int TorpedoCount => _torpedoes.Count;
     public IReadOnlyList<TorpedoState> Snapshot() =>
-        _torpedoes.Select(torpedo => new TorpedoState(torpedo.Owner.Player, torpedo.Position, torpedo.HeadingDegrees)).ToArray();
+        _torpedoes.Select(torpedo => new TorpedoState(torpedo.Owner.Player, torpedo.Position, torpedo.HeadingDegrees)).ToList().AsReadOnly();
     public void Fire(MatchShip ship)
     {
         if (ship.Fire())

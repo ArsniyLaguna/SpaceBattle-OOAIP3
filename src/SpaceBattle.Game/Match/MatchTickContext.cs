@@ -37,7 +37,7 @@ internal sealed class MatchTickContext(
     public void RecordResult()
     {
         Result = new MatchResult(world.Scores[0], world.Scores[1],
-            world.Ships.Values.Select(ship => new PlayerResult(ship.Player, ship.Team, ship.Kills, ship.Deaths)).ToArray());
+            world.Ships.Values.Select(ship => new PlayerResult(ship.Player, ship.Team, ship.Kills, ship.Deaths)).ToList().AsReadOnly());
         world.Log("match-ended", null, default);
     }
 }

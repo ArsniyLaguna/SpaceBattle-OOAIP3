@@ -24,6 +24,26 @@ public sealed class SolidAuditTests
     }
 
     [Fact]
+    public void SharedObservationCollectionsRejectWrites()
+    {
+        var match = Game(Rules);
+        match.Submit("A", PlayerAction.Fire);
+        match.Tick();
+        var snapshot = match.Observe();
+        static void ReadOnly<T>(IReadOnlyList<T> items)
+        {
+            if (items is IList<T> list)
+                Assert.Throws<NotSupportedException>(() => list.Clear());
+        }
+        ReadOnly(snapshot.Players);
+        ReadOnly(snapshot.Result!.Players);
+        ReadOnly(snapshot.Torpedoes);
+        ReadOnly(snapshot.Obstacles);
+        ReadOnly(snapshot.Rules.TeamASpawnPoints!);
+        ReadOnly(snapshot.Rules.TeamBSpawnPoints!);
+    }
+
+    [Fact]
     public void InputRulesCannotChangeReportedSpawn()
     {
         Cell[] input = [new(1, 1)];
