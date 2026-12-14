@@ -10,6 +10,29 @@ public sealed class GenerationTests
     private static string Templates => Path.Combine(AppContext.BaseDirectory, "templates");
     private static string Specification => Path.Combine(AppContext.BaseDirectory, "codegen", "actions.json");
 
+    [Theory]
+    [InlineData("actions.json")]
+    [InlineData("rules.json")]
+    public void MalformedJsonReportsTheSourceBeforeWriting(string name)
+    {
+        var temp = Directory.CreateTempSubdirectory();
+        try
+        {
+            var spec = Path.Combine(temp.FullName, "actions.json");
+            File.Copy(Specification, spec);
+            File.WriteAllText(Path.Combine(temp.FullName, name), "{");
+            var output = Path.Combine(temp.FullName, "output");
+            var error = Assert.Throws<InvalidDataException>(() => new CodeGenerator().Write(Templates, output, spec));
+            Assert.Contains(name, error.Message);
+            Assert.False(Directory.Exists(output));
+        }
+        finally { temp.Delete(true); }
+    }
+
+    [Fact]
+    public void NullValidatorIsRejected() =>
+        Assert.Throws<ArgumentNullException>(() => new CodeGenerator(null!));
+
     [Fact]
     public void DifferentPipelineCanSupplyItsOwnContract()
     {

@@ -7,11 +7,12 @@ namespace SpaceBattle.Tests;
 
 public sealed class SolidAuditTests
 {
-    static MatchRules Rules => GameSettings.Load(Path.Combine(AppContext.BaseDirectory, "config", "match.json")).Match with
+    private static MatchRules Rules => GameSettings.Load(Path.Combine(AppContext.BaseDirectory, "config", "match.json")).Match with
     {
-        TeamSize = 1, Duration = 1, TeamASpawnPoints = [new(1,1)], TeamBSpawnPoints = [new(8,8)]
+        TeamSize = 1, Duration = 1, TeamASpawnPoints = [new(1, 1)], TeamBSpawnPoints = [new(8, 8)]
     };
-    static BattleMatch Game(MatchRules rules) => new(["A"], ["B"], rules, _ => new(5,5));
+
+    private static BattleMatch Game(MatchRules rules) => new(["A"], ["B"], rules, _ => new(5, 5));
 
     [Fact]
     public void FinalResultCannotBeRewrittenByObserver()
@@ -49,7 +50,7 @@ public sealed class SolidAuditTests
         Cell[] input = [new(1, 1)];
         var rules = Rules with { TeamASpawnPoints = input };
         var match = Game(rules);
-        input[0] = new(7,7);
+        input[0] = new(7, 7);
         Assert.Equal(match.Players[0].Spawn, match.Observe().Rules.TeamASpawnPoints![0]);
     }
 
@@ -64,7 +65,7 @@ public sealed class SolidAuditTests
                 Assert.Throws<InvalidOperationException>(() => match!.Tick());
                 Assert.Throws<InvalidOperationException>(() => match!.Submit("A", PlayerAction.Move));
             }
-            return new(5,5);
+            return new(5, 5);
         });
         match.Tick();
         Assert.Equal(1, match.Elapsed);
@@ -78,13 +79,13 @@ public sealed class SolidAuditTests
     [InlineData(1, double.NegativeInfinity)]
     public void InvalidObstacleRejected(double x, double y)
     {
-        Assert.ThrowsAny<ArgumentException>(() => new BattleMatch(["A"], ["B"], Rules, _ => new(5,5), [new(x, y)]));
+        Assert.ThrowsAny<ArgumentException>(() => new BattleMatch(["A"], ["B"], Rules, _ => new(5, 5), [new(x, y)]));
     }
 
     [Fact]
     public void InvalidMeteorRejected()
     {
-        var game = new BattleMatch(["A"], ["B"], Rules with { MeteorInterval = 1 }, _ => new(double.NaN,1));
+        var game = new BattleMatch(["A"], ["B"], Rules with { MeteorInterval = 1 }, _ => new(double.NaN, 1));
         Assert.Throws<InvalidOperationException>(() => game.Tick());
     }
 
@@ -101,7 +102,9 @@ public sealed class SolidAuditTests
     public void ControllerCannotChangeRosterUsedByRunner()
     {
         var settings = GameSettings.Load(Path.Combine(AppContext.BaseDirectory, "config", "match.json")) with { Match = Rules };
-        var result = new AutonomousMatchRunner().Run(settings, TextWriter.Null, new Pilot());
+        using var output = new StringWriter();
+        var result = new AutonomousMatchRunner().Run(settings, output, new Pilot());
+        Assert.Contains("победитель: ничья", output.ToString());
         Assert.Equal(2, result.Players.Count);
     }
 }
