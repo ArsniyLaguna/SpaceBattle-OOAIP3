@@ -1,7 +1,7 @@
 namespace SpaceBattle.Game.Match;
 
 /// <summary>Пересечение отрезка движения с кругом цели (доля длины отрезка).</summary>
-internal static class Geometry
+public static class Geometry
 {
     public static double? HitFraction(Cell start, Cell end, Cell center, double radius, bool allowSeparation = false)
     {

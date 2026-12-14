@@ -20,6 +20,10 @@ public sealed class DemoIntegrationTests
             Assert.Equal(10, result.Players.Count);
             Assert.Contains("120 с | match-ended", output.ToString());
             Assert.Contains("Итог:", output.ToString());
+            Assert.NotEmpty(settings.Demo.Obstacles);
+            Assert.Contains("убийства", output.ToString());
+            foreach (var kind in new[] { "turn", "fire", "move", "meteor", "supply-requested", "supply-delivered" })
+                Assert.Contains($"| {kind}", output.ToString());
             Assert.Equal(result.Players.Where(p => p.Team == 1).Sum(p => p.Deaths) * settings.Match.ScorePerDeath, result.ScoreA);
             Assert.Equal(result.Players.Where(p => p.Team == 0).Sum(p => p.Deaths) * settings.Match.ScorePerDeath, result.ScoreB);
             using var json = JsonDocument.Parse(File.ReadAllText(temp));
@@ -58,6 +62,20 @@ public sealed class DemoIntegrationTests
         var runner = new AutonomousMatchRunner(_ => new BattleMatch(["red"], ["blue"], rules, _ => new(0, 0)));
         var result = runner.Run(settings, TextWriter.Null, new SimplePilot(rules, 1));
         Assert.Equal(new[] { "red", "blue" }, result.Players.Select(p => p.Player));
+    }
+
+    [Theory]
+    [InlineData(0, 5, PlayerAction.Fire)]
+    [InlineData(50, 0, PlayerAction.Move)]
+    public void WaitingForDeliveryStillAllowsOtherActions(int fuel, int ammo, PlayerAction expected)
+    {
+        var settings = GameSettings.Load(Path.Combine(AppContext.BaseDirectory, "config", "match.json"));
+        var pilot = new SimplePilot(settings.Match, 3);
+        var game = new BattleMatch(["A"], ["B"], settings.Match with { TeamSize = 1 }, _ => new(0, 0));
+        var state = game.Observe();
+        var me = state.Players[0] with { Fuel = fuel, Ammo = ammo };
+        Assert.Equal(expected, pilot.Decide("A", state with { Players = [me with { DeliveryAt = 6 }, state.Players[1]] }));
+        Assert.Equal(expected, pilot.Decide("A", state with { Players = [me with { SupplyReadyAt = 20 }, state.Players[1]] }));
     }
 
     [Fact]
