@@ -21,6 +21,14 @@ internal sealed class MatchShip
     public int? DeliveryAt { get; private set; }
     public int SupplyReadyAt { get; private set; }
 
+    public string? Refusal { get; private set; }
+    public void BeginAction() => Refusal = null;
+    public bool Reject(string reason)
+    {
+        Refusal = reason;
+        return false;
+    }
+
     public PlayerState State() => new(Player, Team, Position, Spawn, HeadingDegrees, Hull, Fuel, Ammo, Kills, Deaths, DeliveryAt, SupplyReadyAt);
     public void TurnRight() => Rotate(_rules.TurnDegrees);
     public void TurnLeft() => Rotate(-_rules.TurnDegrees);
@@ -49,13 +57,13 @@ internal sealed class MatchShip
     }
     public bool Fire()
     {
-        if (!_rules.HasAmmoForShot(Ammo)) return false;
+        if (!_rules.HasAmmoForShot(Ammo)) return Reject("no-ammo");
         Ammo -= _rules.AmmoPerShot;
         return true;
     }
     public bool RequestSupply(int time)
     {
-        if (!MatchRules.CourierAvailable(DeliveryAt, SupplyReadyAt, time)) return false;
+        if (!MatchRules.CourierAvailable(DeliveryAt, SupplyReadyAt, time)) return Reject(DeliveryAt.HasValue ? "delivering" : "cooldown");
         DeliveryAt = checked(time + _rules.DeliverySeconds);
         return true;
     }

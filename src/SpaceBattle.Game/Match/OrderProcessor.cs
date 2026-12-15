@@ -18,9 +18,18 @@ internal sealed class OrderProcessor(MatchWorld world, MatchActionFactory action
         _counts[player] = count + 1;
     }
 
+    private sealed class Tracked(MatchShip ship, ICommand command) : ICommand
+    {
+        public void Execute()
+        {
+            ship.BeginAction();
+            command.Execute();
+        }
+    }
+
     public void Execute()
     {
-        var macro = new MacroCommand(_orders.Select(order => actions.Create(order.Ship, order.Action)));
+        var macro = new MacroCommand(_orders.Select(order => new Tracked(order.Ship, actions.Create(order.Ship, order.Action))));
         macro.Execute();
         _orders.Clear();
         _counts.Clear();

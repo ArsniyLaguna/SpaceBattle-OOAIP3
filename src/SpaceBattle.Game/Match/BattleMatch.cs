@@ -22,6 +22,8 @@ public sealed class BattleMatch
     public int TorpedoCount => _components.Projectiles.TorpedoCount;
     public MatchObservation Observe() => _components.Observations.Create(Result);
 
+    public string? LastRefusal(string player) => _components.World.FindShip(player).Refusal;
+
     public void Submit(string player, PlayerAction action)
     {
         EnsureReady();
