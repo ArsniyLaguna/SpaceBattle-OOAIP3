@@ -4,7 +4,7 @@ namespace SpaceBattle.Server;
 
 public sealed record LobbyOptions(int[] TeamSizes);
 public sealed record ServerOptions(int QueueCapacity, int TickMilliseconds, int[] TeamSizes,
-    int InitialRating, int RatingStep, string DataDirectory, int IdleSeconds = 60, int MessageBytes = 4096);
+    int InitialRating, int RatingStep, string DataDirectory, int IdleSeconds = 60, int MessageBytes = 4096, int ReconnectSeconds = 0);
 
 public sealed record Profile(string Id, int Rating, Guid? LastGame = null);
 public sealed record Settings(MatchRules Rules, IReadOnlyList<Cell> Obstacles);
@@ -27,7 +27,10 @@ public interface IUserRepository
     Profile? Find(string tokenHash);
     MatchResult? Result(Guid game);
     void Abort(Guid game);
-    bool Aborted(Guid game);
+    bool Closed(Guid game);
+    void Cleaned(Guid game);
+    void ReconcileSnapshots(IReadOnlySet<Guid> remaining);
+    bool ContainsPlayer(string id);
     void Complete(Guid game, MatchResult result, IReadOnlyDictionary<string, int> changes);
 }
 

@@ -9,14 +9,18 @@ public sealed class MatchServer : IAsyncDisposable
     private readonly GameRecovery _recovery;
     private readonly CommandRouter _router;
     private bool _restored;
+    private readonly HashSet<Task> _registrations = [];
+    private readonly SemaphoreSlim _register = new(1);
+    private readonly int _capacity;
 
     public MatchServer(IUserRepository users, ICheckpoints store, ServerOptions options, Settings defaults,
-        ILogger<MatchServer> logger)
+        ILogger<MatchServer> logger, IHostApplicationLifetime? lifetime = null)
     {
         var modes = RoomModes.Validate(options, defaults);
+        _capacity = options.QueueCapacity;
         _main = CommandProcessor.Start(options.QueueCapacity);
         _connections = new(users, options.InitialRating);
-        _games = new(_main, users, store, options, logger);
+        _games = new(_main, users, store, options, logger, lifetime);
         _recovery = new(store, users, _games, logger);
         _router = new ServerCommands(_rooms, _games, users, modes).CreateRouter();
     }
@@ -28,7 +32,22 @@ public sealed class MatchServer : IAsyncDisposable
         return _restored = true;
     });
 
-    public Task<string> Register() => _main.Submit(_connections.Register);
+    public Task<string> Register() => _main.Submit(() =>
+    {
+        _registrations.RemoveWhere(task => task.IsCompleted);
+        if (_registrations.Count >= _capacity) throw new QueueUnavailableException();
+        var write = RegisterOne();
+        _registrations.Add(write);
+        return write;
+    }).Unwrap();
+
+    private async Task<string> RegisterOne()
+    {
+        await _register.WaitAsync();
+        try { return await Task.Run(_connections.Register); }
+        finally { _register.Release(); }
+    }
+
     public Task<Connection?> Connect(string token) => _main.Submit(() => _connections.Connect(token));
     public Task Disconnect(Connection link) => _main.EnqueueAsync(() =>
         _connections.Disconnect(link) && _rooms.Leave(link.Player));
@@ -41,5 +60,8 @@ public sealed class MatchServer : IAsyncDisposable
     {
         await _games.Stop();
         await _main.SoftStop();
+        foreach (var task in _registrations)
+            await task.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        _register.Dispose();
     }
 }

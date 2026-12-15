@@ -4,6 +4,7 @@
   "initialRating": 1000,
   "ratingStep": 15,
   "dataDirectory": "server-data",
+  "reconnectSeconds": 15,
   "idleSeconds": 60,
   "messageBytes": 4096
 }

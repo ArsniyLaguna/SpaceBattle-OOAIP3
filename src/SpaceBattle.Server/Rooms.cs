@@ -24,7 +24,7 @@ internal sealed class Rooms
         return id;
     }
 
-    internal object Join(Guid id, string player, Func<NewGame, bool> start)
+    internal async Task<object> Join(Guid id, string player, Func<NewGame, Task<bool>> start)
     {
         if (!_rooms.TryGetValue(id, out var room)) return new Failure("room-unavailable");
         if (room.Players.Count + 1 < 2 * room.Settings.Rules.TeamSize)
@@ -39,7 +39,7 @@ internal sealed class Rooms
         var started = start(new(id, room.Settings, players, Random.Shared.Next()));
         foreach (var member in room.Players) _waiting.Remove(member);
         _rooms.Remove(id);
-        return started ? new { game = id } : new Failure("match-aborted");
+        return await started ? new { game = id } : new Failure("match-aborted");
     }
 
     internal bool Leave(string player)

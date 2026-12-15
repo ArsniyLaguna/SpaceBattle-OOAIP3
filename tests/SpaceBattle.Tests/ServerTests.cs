@@ -144,17 +144,20 @@ public sealed partial class ServerTests : IDisposable
             users = new JsonUsers(_dir.FullName);
         }
         Assert.NotNull(users.Result(game));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        while ((await Info(server, player)).Game != null || new JsonCheckpoints(_dir.FullName).Ids().Any())
+            await Task.Delay(10, timeout.Token);
         Assert.IsType<Failure>(await server.Send(player, new("state")));
         Assert.IsNotType<Failure>(await server.Send(player, new("create", Size: 2)));
         Assert.Empty(new JsonCheckpoints(_dir.FullName).Ids());
-        var a = users.Register("test", 10);
-        var b = users.Register("other", 100);
+        var a = users.Register(new string('A', 64), 10);
+        var b = users.Register(new string('B', 64), 100);
         var result = new MatchResult(0, 1, [new(a.Id, 0, 0, 1), new(b.Id, 1, 1, 0)]);
         var id = Guid.NewGuid();
         users.Complete(id, result, Rating.Changes(result, 15));
         users.Complete(id, result, Rating.Changes(result, 15));
-        Assert.Equal(0, users.Find("test")!.Rating);
-        Assert.Equal(115, users.Find("other")!.Rating);
+        Assert.Equal(0, users.Find(new string('A', 64))!.Rating);
+        Assert.Equal(115, users.Find(new string('B', 64))!.Rating);
     }
 
     [Fact]

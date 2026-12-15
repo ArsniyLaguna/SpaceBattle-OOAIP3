@@ -21,14 +21,14 @@ internal sealed class GameSession
     }
 
     internal GameSession(NewGame game, ICheckpoints store, int capacity)
-        : this(game.Id, game.Seed, CreateMatch(game), [], store, capacity, true) { }
+        : this(game.Id, game.Seed, CreateMatch(game), [], store, capacity) { }
 
     internal GameSession(Checkpoint saved, ICheckpoints store, int capacity)
         : this(saved.Id, saved.Seed, BattleMatch.Restore(saved.State,
-            MeteorSequence.Create(saved.State.Rules, saved.Seed, saved.State.Elapsed)), saved.Last, store, capacity, false) { }
+            MeteorSequence.Create(saved.State.Rules, saved.Seed, saved.State.Elapsed)), saved.Last, store, capacity) { }
 
     private GameSession(Guid id, int seed, BattleMatch match, Dictionary<string, Receipt> last,
-        ICheckpoints store, int capacity, bool initial)
+        ICheckpoints store, int capacity)
     {
         Id = id;
         _seed = seed;
@@ -36,9 +36,10 @@ internal sealed class GameSession
         _match = match;
         _last = new(last);
         Players = match.Players.Select(p => p.Player).ToArray();
-        if (initial) Save();
         _queue = CommandProcessor.Start(capacity);
     }
+
+    internal Task Initialize() => _queue.EnqueueAsync(() => { Save(); return true; });
 
     private void Save() => _store.Save(new(Id, _seed, _match.Capture(), new(_last)));
 

@@ -4,7 +4,9 @@ internal sealed class GameRecovery(ICheckpoints store, IUserRepository users, Ga
 {
     internal void Restore()
     {
-        foreach (var id in store.Ids().ToArray())
+        var ids = store.Ids().ToHashSet();
+        users.ReconcileSnapshots(ids);
+        foreach (var id in ids)
         {
             try { RestoreOne(id); }
             catch (Exception ex) { logger.LogError(ex, "Could not recover game {Game}", id); }
@@ -13,15 +15,18 @@ internal sealed class GameRecovery(ICheckpoints store, IUserRepository users, Ga
 
     private void RestoreOne(Guid id)
     {
-        if (users.Result(id) != null || users.Aborted(id))
+        if (users.Closed(id))
         {
             store.Delete(id);
+            users.Cleaned(id);
             return;
         }
         foreach (var candidate in store.Candidates(id))
         {
             try
             {
+                if (candidate.State.Players.Any(p => !users.ContainsPlayer(p.Player)))
+                    throw new InvalidDataException("Unknown player in checkpoint");
                 games.Resume(candidate);
                 return;
             }

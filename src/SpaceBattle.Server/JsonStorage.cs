@@ -16,54 +16,122 @@ internal static class AtomicJson
     }
 }
 
-// Доступ сериализован общей очередью сервера. Публикуем копию только после успешной записи.
+// Записи последовательны. Читатели видят только полностью сохранённую версию.
 public sealed class JsonUsers(string directory) : IUserRepository
 {
-    private sealed record Data(Dictionary<string, Profile> Users, Dictionary<Guid, MatchResult> Results, HashSet<Guid>? Aborted = null);
+    private const int RecentResults = 5;
+    private sealed record Data(Dictionary<string, Profile> Users, Dictionary<Guid, MatchResult> Results,
+        HashSet<Guid>? Aborted = null, HashSet<Guid>? PendingCleanup = null);
+    private readonly object _writer = new();
     private readonly string _path = Path.Combine(directory, "users.json");
-    private Data _data = Read(Path.Combine(directory, "users.json"));
+    private volatile Data _data = Read(Path.Combine(directory, "users.json"));
 
     private static Data Read(string file)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        return File.Exists(file) ? JsonSerializer.Deserialize<Data>(File.ReadAllBytes(file))
-            ?? throw new InvalidDataException() : new([], []);
+        try
+        {
+            var data = JsonSerializer.Deserialize<Data>(File.ReadAllBytes(file)) ?? throw new InvalidDataException();
+            Validate(data);
+            // Старый формат хранил все результаты и отдельный список отмен.
+            var pending = new HashSet<Guid>(data.PendingCleanup ?? []);
+            pending.UnionWith(data.Aborted ?? []);
+            pending.UnionWith(data.Results.Keys);
+            var recent = data.Results.TakeLast(RecentResults).ToDictionary();
+            var users = data.Users.ToDictionary(p => p.Key, p =>
+                p.Value.LastGame is Guid last && !recent.ContainsKey(last) ? p.Value with { LastGame = null } : p.Value);
+            return new(users, recent, PendingCleanup: pending);
+        }
+        catch (FileNotFoundException)
+        {
+            var matches = Path.Combine(Path.GetDirectoryName(file)!, "matches");
+            if (Directory.Exists(matches) && Directory.EnumerateFiles(matches, "*.json").Any())
+                throw new InvalidDataException("Missing users.json for active games");
+            return new([], []);
+        }
+    }
+
+    private static void Validate(Data data)
+    {
+        if (data.Users == null || data.Results == null) throw new InvalidDataException("Missing users or results");
+        var ids = new HashSet<string>();
+        foreach (var (hash, profile) in data.Users)
+            if (hash.Length != 64 || !hash.All(Uri.IsHexDigit) || profile == null || profile.Rating < 0 ||
+                !Guid.TryParseExact(profile.Id, "N", out _) || !ids.Add(profile.Id))
+                throw new InvalidDataException("Invalid user profile");
+        foreach (var (id, result) in data.Results)
+            if (id == Guid.Empty || result?.Players == null || result.ScoreA < 0 || result.ScoreB < 0 ||
+                result.Players.Any(p => p == null || !ids.Contains(p.Player) || p.Kills < 0 || p.Deaths < 0))
+                throw new InvalidDataException("Invalid match result");
     }
 
     public Profile? Find(string tokenHash) => _data.Users.GetValueOrDefault(tokenHash);
+    public bool ContainsPlayer(string id) => _data.Users.Values.Any(p => p.Id == id);
     public MatchResult? Result(Guid game) => _data.Results.GetValueOrDefault(game);
 
     public Profile Register(string tokenHash, int initialRating)
     {
-        var profile = new Profile(Guid.NewGuid().ToString("N"), initialRating);
-        var users = new Dictionary<string, Profile>(_data.Users) { { tokenHash, profile } };
-        Commit(_data with { Users = users });
-        return profile;
+        lock (_writer)
+        {
+            var profile = new Profile(Guid.NewGuid().ToString("N"), initialRating);
+            Commit(_data with { Users = new(_data.Users) { { tokenHash, profile } } });
+            return profile;
+        }
     }
 
-    public bool Aborted(Guid game) => _data.Aborted?.Contains(game) == true;
+    public bool Closed(Guid game)
+    {
+        var data = _data;
+        return data.Results.ContainsKey(game) || data.PendingCleanup?.Contains(game) == true;
+    }
+
     public void Abort(Guid game)
     {
-        if (Result(game) == null && !Aborted(game))
-            Commit(_data with { Aborted = new HashSet<Guid>(_data.Aborted ?? []) { game } });
+        lock (_writer)
+            if (!Closed(game)) Commit(_data with { PendingCleanup = new(_data.PendingCleanup ?? []) { game } });
+    }
+
+    public void ReconcileSnapshots(IReadOnlySet<Guid> remaining)
+    {
+        lock (_writer)
+            _data = _data with { PendingCleanup = (_data.PendingCleanup ?? []).Where(remaining.Contains).ToHashSet() };
+    }
+
+    // После удаления снимков отметка не нужна. На диск изменение попадёт со следующей записью.
+    public void Cleaned(Guid game)
+    {
+        lock (_writer)
+        {
+            var pending = new HashSet<Guid>(_data.PendingCleanup ?? []);
+            pending.Remove(game);
+            _data = _data with { PendingCleanup = pending };
+        }
     }
 
     public void Complete(Guid game, MatchResult result, IReadOnlyDictionary<string, int> changes)
     {
-        if (Result(game) != null || Aborted(game)) return;
-        var users = new Dictionary<string, Profile>(_data.Users);
-        var scores = new Dictionary<string, int>(changes);
-        foreach (var (key, profile) in _data.Users)
+        lock (_writer)
         {
-            if (!scores.Remove(profile.Id, out var delta)) continue;
-            users[key] = profile with { Rating = Math.Max(0, checked(profile.Rating + delta)), LastGame = game };
+            if (Closed(game)) return;
+            var users = new Dictionary<string, Profile>(_data.Users);
+            var results = _data.Results.TakeLast(RecentResults - 1).ToDictionary();
+            results.Add(game, result);
+            var scores = new Dictionary<string, int>(changes);
+            foreach (var (key, profile) in _data.Users)
+            {
+                if (scores.Remove(profile.Id, out var delta))
+                    users[key] = profile with { Rating = Math.Max(0, checked(profile.Rating + delta)), LastGame = game };
+                else if (profile.LastGame is Guid last && !results.ContainsKey(last))
+                    users[key] = profile with { LastGame = null };
+            }
+            if (scores.Count != 0) throw new InvalidDataException("Unknown player");
+            Commit(_data with { Users = users, Results = results, PendingCleanup = new(_data.PendingCleanup ?? []) { game } });
         }
-        if (scores.Count != 0) throw new InvalidDataException("Unknown player");
-        Commit(_data with { Users = users, Results = new(_data.Results) { [game] = result } });
     }
 
     private void Commit(Data next)
     {
+        Validate(next);
         AtomicJson.Write(_path, next);
         _data = next;
     }
