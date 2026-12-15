@@ -113,4 +113,47 @@ public sealed partial class ServerTests
             new JsonCheckpoints(_dir.FullName), new(16, 1000, [2,5], 1000, 15, _dir.FullName),
             new(Rules, [new(1,2)]), NullLogger<MatchServer>.Instance));
     }
+
+    [Fact]
+    public async Task InitialWriteFailureClosesRoomAndKeepsConnections()
+    {
+        await using var server = Make();
+        var owner = await New(server);
+        await server.Send(owner, new("create", Size: 2));
+        var join = new Request("join", (await Info(server, owner)).Room);
+        await server.Send(await New(server), join);
+        await server.Send(await New(server), join);
+        var last = await New(server);
+        Directory.Move(Path.Combine(_dir.FullName, "matches"), Path.Combine(_dir.FullName, "offline"));
+        Assert.Equal(new Failure("match-aborted"), await server.Send(last, join));
+        Assert.Empty(await Rooms(server, owner));
+        Assert.Null((await Info(server, owner)).Room);
+        Assert.Null((await Info(server, last)).Game);
+    }
+
+    [Fact]
+    public void ReadsV1AndWritesOnlyCurrentStateInV2()
+    {
+        var store = new JsonCheckpoints(_dir.FullName);
+        var id = Guid.NewGuid();
+        var old = new
+        {
+            Id = id, Settings = new Settings(Rules with { TeamSize = 2 }, []),
+            Players = new[] { "a", "b", "c", "d" }, Seed = 123,
+            Ticks = new Intent[][] { [new("a", PlayerAction.Move)] }
+        };
+        var payload = JsonSerializer.SerializeToUtf8Bytes(old);
+        var legacy = new { Version = 1, Payload = payload,
+            Digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(payload)) };
+        var path = Path.Combine(_dir.FullName, "matches", $"{id}.1.json");
+        File.WriteAllText(path, JsonSerializer.Serialize(legacy));
+        var saved = Assert.Single(store.Candidates(id));
+        Assert.Equal(1, saved.State.Elapsed);
+        Assert.Equal(48, saved.State.Players.Single(p => p.Player == "a").Fuel);
+        store.Save(saved);
+        using var envelope = JsonDocument.Parse(File.ReadAllText(path));
+        Assert.Equal(2, envelope.RootElement.GetProperty("Version").GetInt32());
+        using var current = JsonDocument.Parse(envelope.RootElement.GetProperty("Payload").GetBytesFromBase64());
+        Assert.False(current.RootElement.TryGetProperty("Ticks", out _));
+    }
 }

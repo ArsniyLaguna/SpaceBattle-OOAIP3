@@ -24,7 +24,7 @@ internal sealed class Rooms
         return id;
     }
 
-    internal object Join(Guid id, string player, Action<NewGame> start)
+    internal object Join(Guid id, string player, Func<NewGame, bool> start)
     {
         if (!_rooms.TryGetValue(id, out var room)) return new Failure("room-unavailable");
         if (room.Players.Count + 1 < 2 * room.Settings.Rules.TeamSize)
@@ -33,13 +33,13 @@ internal sealed class Rooms
             _waiting.Add(player, id);
             return new { room = id };
         }
-        // До успешного создания игры состав комнаты не меняется.
+        // Заполненная комната закрывается и при отмене запуска.
         var players = room.Players.Append(player).ToArray();
         Random.Shared.Shuffle(players);
-        start(new(id, room.Settings, players, Random.Shared.Next()));
+        var started = start(new(id, room.Settings, players, Random.Shared.Next()));
         foreach (var member in room.Players) _waiting.Remove(member);
         _rooms.Remove(id);
-        return new { game = id };
+        return started ? new { game = id } : new Failure("match-aborted");
     }
 
     internal bool Leave(string player)

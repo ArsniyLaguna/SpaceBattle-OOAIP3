@@ -49,7 +49,7 @@ public sealed class JsonCheckpoints : ICheckpoints
                 checkpoint.State.Elapsed % 2 == index ? checkpoint : null;
         }
         catch (Exception ex) when (ex is JsonException or InvalidDataException or ArgumentException
-            or InvalidOperationException or KeyNotFoundException or NullReferenceException)
+            or InvalidOperationException or KeyNotFoundException or NullReferenceException or OverflowException)
         {
             return null;
         }

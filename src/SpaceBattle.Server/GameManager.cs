@@ -12,10 +12,19 @@ internal sealed class GameManager(CommandProcessor main, IUserRepository users, 
     internal GameSession? Current(string player) => _playing.GetValueOrDefault(player);
     internal Guid? Aborted(string player) => _aborted.TryGetValue(player, out var game) ? game : null;
 
-    internal void Start(NewGame game)
+    internal bool Start(NewGame game)
     {
         CheckAvailable(game.Id, game.Players);
-        Attach(new GameSession(game, store, options.QueueCapacity));
+        GameSession session;
+        try { session = new GameSession(game, store, options.QueueCapacity); }
+        catch (Exception ex)
+        {
+            Abort(game.Id, game.Players, ex);
+            Delete(game.Id);
+            return false;
+        }
+        Attach(session);
+        return true;
     }
 
     internal void Resume(Checkpoint saved)
@@ -75,15 +84,22 @@ internal sealed class GameManager(CommandProcessor main, IUserRepository users, 
             }
             catch (Exception ex) { failure = ex; }
         }
-        if (failure != null)
-        {
-            logger.LogError(failure, "Game {Game} aborted", game.Id);
-            foreach (var player in game.Players) _aborted[player] = game.Id;
-            try { users.Abort(game.Id); }
-            catch (Exception ex) { logger.LogError(ex, "Cannot record abort {Game}", game.Id); }
-        }
-        try { store.Delete(game.Id); }
-        catch (Exception ex) { logger.LogError(ex, "Cannot delete checkpoints {Game}", game.Id); }
+        if (failure != null) Abort(game.Id, game.Players, failure);
+        Delete(game.Id);
+    }
+
+    private void Abort(Guid id, string[] players, Exception failure)
+    {
+        logger.LogError(failure, "Game {Game} aborted", id);
+        foreach (var player in players) _aborted[player] = id;
+        try { users.Abort(id); }
+        catch (Exception ex) { logger.LogError(ex, "Cannot record abort {Game}", id); }
+    }
+
+    private void Delete(Guid id)
+    {
+        try { store.Delete(id); }
+        catch (Exception ex) { logger.LogError(ex, "Cannot delete checkpoints {Game}", id); }
     }
 
     internal async Task Stop()
