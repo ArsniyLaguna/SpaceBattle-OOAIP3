@@ -9,7 +9,7 @@ using Xunit;
 
 namespace SpaceBattle.Tests;
 
-public sealed class ServerTests : IDisposable
+public sealed partial class ServerTests : IDisposable
 {
     private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory();
     private static string Config => Path.Combine(AppContext.BaseDirectory, "config");
