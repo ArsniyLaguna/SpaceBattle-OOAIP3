@@ -16,20 +16,18 @@ public sealed class DemoIntegrationTests
         using var output = new StringWriter();
         try
         {
-            var result = new AutonomousMatchRunner().Run(settings, output, temp, new SimplePilot(settings.Match, settings.Demo.MoveEveryTicks));
+            var config = Path.Combine(AppContext.BaseDirectory, "config");
+            Assert.Equal(0, DemoCli.Run([Path.Combine(config, "match.json"), temp], output, TextWriter.Null));
+            var result = JsonSerializer.Deserialize<MatchResult>(File.ReadAllText(temp))!;
             Assert.Equal(10, result.Players.Count);
             Assert.Contains("120 с | match-ended", output.ToString());
             Assert.Contains("Итог:", output.ToString());
-            Assert.NotEmpty(settings.Demo.Obstacles);
+            Assert.NotEmpty(MapSettings.Load(Path.Combine(config, "map.json")).Obstacles);
             Assert.Contains("убийства", output.ToString());
             foreach (var kind in new[] { "turn", "fire", "move", "meteor", "supply-requested", "supply-delivered" })
                 Assert.Contains($"| {kind}", output.ToString());
             Assert.Equal(result.Players.Where(p => p.Team == 1).Sum(p => p.Deaths) * settings.Match.ScorePerDeath, result.ScoreA);
             Assert.Equal(result.Players.Where(p => p.Team == 0).Sum(p => p.Deaths) * settings.Match.ScorePerDeath, result.ScoreB);
-            using var json = JsonDocument.Parse(File.ReadAllText(temp));
-            Assert.Equal(10, json.RootElement.GetProperty("Players").GetArrayLength());
-            Assert.Equal(result.ScoreA, json.RootElement.GetProperty("ScoreA").GetInt32());
-            Assert.Equal(result.ScoreB, json.RootElement.GetProperty("ScoreB").GetInt32());
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }
@@ -82,7 +80,7 @@ public sealed class DemoIntegrationTests
     public void ControllerUsesBothDirectionsAndRequestsSupply()
     {
         var settings = GameSettings.Load(Path.Combine(AppContext.BaseDirectory, "config", "match.json"));
-        var pilot = new SimplePilot(settings.Match, settings.Demo.MoveEveryTicks);
+        var pilot = new SimplePilot(settings.Match, DemoSettings.Load(Path.Combine(AppContext.BaseDirectory, "config", "demo.json")).MoveEveryTicks);
         PlayerState Ship(string id, int team, Cell position, double heading, int fuel = 50) =>
             new(id, team, position, position, heading, 100, fuel, 5, 0, 0, null, 0);
         var self = Ship("A", 0, new(5, 5), 0);

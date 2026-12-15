@@ -1,0 +1,5 @@
+{
+  "randomSeed": 2026,
+  "moveEveryTicks": 3,
+  "resultFile": "match-result.json"
+}

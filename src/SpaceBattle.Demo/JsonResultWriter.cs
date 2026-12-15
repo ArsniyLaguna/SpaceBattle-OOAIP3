@@ -5,11 +5,12 @@ namespace SpaceBattle.Demo;
 
 internal static class JsonResultWriter
 {
-    public static void Prepare(string? config, string output)
+    public static void Prepare(string output, params string[] inputs)
     {
         output = Path.GetFullPath(output);
         if (Directory.Exists(output)) throw new IOException("Вместо файла результата указан каталог.");
-        if (config != null && string.Equals(PhysicalPath(config), PhysicalPath(output), StringComparison.OrdinalIgnoreCase))
+        var target = PhysicalPath(output);
+        if (inputs.Any(input => string.Equals(PhysicalPath(input), target, StringComparison.OrdinalIgnoreCase)))
             throw new IOException("Файлы настроек и результата должны различаться.");
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);
     }

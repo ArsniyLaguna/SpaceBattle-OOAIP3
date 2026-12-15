@@ -12,7 +12,24 @@ public sealed class DemoCliTests : IDisposable
     private string Config => Path.Combine(_dir.FullName, "config.json");
     private int Run(params string[] args) => DemoCli.Run(args, _output, _error);
 
-    public DemoCliTests() => File.Copy(Path.Combine(AppContext.BaseDirectory, "config", "match.json"), Config);
+    public DemoCliTests()
+    {
+        foreach (var name in new[] { "match.json", "map.json", "demo.json" })
+            File.Copy(Path.Combine(AppContext.BaseDirectory, "config", name),
+                name == "match.json" ? Config : Path.Combine(_dir.FullName, name));
+    }
+
+    [Theory]
+    [InlineData("map.json")]
+    [InlineData("demo.json")]
+    public void CannotOverwriteOtherInputs(string name)
+    {
+        var path = Path.Combine(_dir.FullName, name);
+        var original = File.ReadAllText(path);
+        Assert.NotEqual(0, Run(Config, path));
+        Assert.Equal(original, File.ReadAllText(path));
+        Assert.Empty(_output.ToString());
+    }
     public void Dispose() => _dir.Delete(true);
 
     [Theory]
@@ -20,15 +37,16 @@ public sealed class DemoCliTests : IDisposable
     [InlineData(false)]
     public void SettingsAreProtectedBeforeKickoff(bool explicitPath)
     {
-        var data = JsonNode.Parse(File.ReadAllText(Config))!;
-        data["demo"]!["resultFile"] = Config;
+        var demo = Path.Combine(_dir.FullName, "demo.json");
+        var data = JsonNode.Parse(File.ReadAllText(demo))!;
+        data["resultFile"] = Config;
         var source = data.ToJsonString();
-        File.WriteAllText(Config, source);
+        File.WriteAllText(demo, source);
         var code = explicitPath ? Run(Config, Path.Combine(_dir.FullName, ".", "config.json")) : Run(Config);
         Assert.NotEqual(0, code);
         Assert.Contains("должны различаться", _error.ToString());
         Assert.Empty(_output.ToString());
-        Assert.Equal(source, File.ReadAllText(Config));
+        Assert.Equal(source, File.ReadAllText(demo));
     }
 
     [Fact]

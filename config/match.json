@@ -31,17 +31,5 @@
     "initialHullFraction": 1.0,
     "meteorShape": "Square",
     "maxActionsPerPlayerPerTick": 1
-  },
-  "demo": {
-    "randomSeed": 2026,
-    "moveEveryTicks": 3,
-    "resultFile": "match-result.json",
-    "obstacles": [
-      { "x": 8, "y": 1 },
-      { "x": 22, "y": 9 },
-      { "x": 11, "y": 7 },
-      { "x": 19, "y": 3 },
-      { "x": 15, "y": 5 }
-    ]
   }
 }

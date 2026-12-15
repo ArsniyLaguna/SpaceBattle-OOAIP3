@@ -1,3 +1,4 @@
+using SpaceBattle.Demo;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using SpaceBattle.Game.Match;
@@ -91,15 +92,15 @@ public sealed class GameSettingsTests
     [InlineData("y")]
     public void CoordinatesRequireBothComponents(string missing)
     {
-        var json = JsonNode.Parse(File.ReadAllText(Source))!;
+        var json = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "config", "map.json")))!;
         var point = new JsonObject { ["x"] = 1, ["y"] = 2 };
         point.Remove(missing);
-        json["demo"]!["obstacles"] = new JsonArray(point);
+        json["obstacles"] = new JsonArray(point);
         var path = Path.GetTempFileName();
         try
         {
             File.WriteAllText(path, json.ToJsonString());
-            Assert.Throws<JsonException>(() => GameSettings.Load(path));
+            Assert.Throws<JsonException>(() => MapSettings.Load(path));
         }
         finally { File.Delete(path); }
     }
@@ -107,13 +108,13 @@ public sealed class GameSettingsTests
     [Fact]
     public void InvalidDemoSettingsAreRejected()
     {
-        var json = JsonNode.Parse(File.ReadAllText(Source))!;
-        json["demo"]!["moveEveryTicks"] = 0;
+        var json = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "config", "demo.json")))!;
+        json["moveEveryTicks"] = 0;
         var path = Path.GetTempFileName();
         try
         {
             File.WriteAllText(path, json.ToJsonString());
-            Assert.Throws<InvalidDataException>(() => GameSettings.Load(path));
+            Assert.Throws<InvalidDataException>(() => DemoSettings.Load(path));
         }
         finally { File.Delete(path); }
     }

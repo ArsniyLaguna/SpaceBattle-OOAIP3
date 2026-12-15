@@ -103,7 +103,7 @@ public sealed class SolidAuditTests
     {
         var settings = GameSettings.Load(Path.Combine(AppContext.BaseDirectory, "config", "match.json")) with { Match = Rules };
         using var output = new StringWriter();
-        var result = new AutonomousMatchRunner().Run(settings, output, new Pilot());
+        var result = new AutonomousMatchRunner(s => Game(s.Match)).Run(settings, output, new Pilot());
         Assert.Contains("победитель: ничья", output.ToString());
         Assert.Equal(2, result.Players.Count);
     }

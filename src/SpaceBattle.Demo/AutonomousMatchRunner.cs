@@ -7,21 +7,8 @@ public sealed class AutonomousMatchRunner
 {
     private readonly Func<GameSettings, BattleMatch> _create;
 
-    public AutonomousMatchRunner() : this(DemoMatchFactory.Create) { }
-
     public AutonomousMatchRunner(Func<GameSettings, BattleMatch> create) =>
         _create = create ?? throw new ArgumentNullException(nameof(create));
-
-    public MatchResult Run(GameSettings settings, TextWriter output, string resultPath, IPlayerController controller)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(resultPath);
-        ArgumentNullException.ThrowIfNull(settings);
-        JsonResultWriter.Prepare(settings.SourcePath, resultPath);
-        var result = Run(settings, output, controller);
-        JsonResultWriter.Write(resultPath, result);
-        new MatchLogger(output).Saved(resultPath);
-        return result;
-    }
 
     public MatchResult Run(GameSettings settings, TextWriter output, IPlayerController controller)
     {
