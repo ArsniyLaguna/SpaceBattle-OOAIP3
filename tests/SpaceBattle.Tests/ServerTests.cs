@@ -104,15 +104,16 @@ public sealed class ServerTests : IDisposable
         string token;
         Guid id;
         View expected;
-        await using (var server = Make(200))
+        await using (var server = Make(500))
         {
             token = await server.Register();
             var a = (await server.Connect(token))!;
             id = await Start(server, a);
             await server.Send(a, new("act", Game: id, Action: PlayerAction.RequestSupply, Tick: 1));
-            await Task.Delay(260);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            while ((await State(server, a)).State.Elapsed < 1) await Task.Delay(10, timeout.Token);
             await server.Send(a, new("act", Game: id, Action: PlayerAction.RequestSupply, Tick: 2));
-            await Task.Delay(210);
+            while ((await State(server, a)).State.Elapsed < 2) await Task.Delay(10, timeout.Token);
             expected = await State(server, a);
             Assert.Equal("delivering", expected.Last!.Refusal);
         }

@@ -11,7 +11,7 @@ namespace SpaceBattle.Server
         public static async Task<WebApplication> Build(string[] args)
         {
             var builder = WebApplication.CreateBuilder(args);
-            var config = builder.Configuration["configDir"] ?? Path.Combine(Directory.GetCurrentDirectory(), "config");
+            var config = builder.Configuration["configDir"] ?? Path.Combine(AppContext.BaseDirectory, "config");
             var options = SettingsFile.Read<ServerOptions>(Path.Combine(config, "server.json"));
             if (builder.Configuration["dataDir"] is { } path)
                 options = options with { DataDirectory = path };

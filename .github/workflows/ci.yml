@@ -1,4 +1,4 @@
-name: Sprint 1 checks
+name: Game and server checks
 
 on:
   push:
