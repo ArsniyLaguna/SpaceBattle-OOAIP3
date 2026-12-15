@@ -42,15 +42,14 @@ public sealed class JsonUsers(string directory) : IUserRepository
         return profile;
     }
 
-    public void Complete(Guid game, MatchResult result, int step)
+    public void Complete(Guid game, MatchResult result, IReadOnlyDictionary<string, int> changes)
     {
         if (Result(game) != null) return;
         var users = new Dictionary<string, Profile>(_data.Users);
-        var scores = result.Players.ToDictionary(p => p.Player);
+        var scores = new Dictionary<string, int>(changes);
         foreach (var (key, profile) in _data.Users)
         {
-            if (!scores.Remove(profile.Id, out var player)) continue;
-            var delta = result.Winner == null ? 0 : result.Winner == player.Team ? step : -step;
+            if (!scores.Remove(profile.Id, out var delta)) continue;
             users[key] = profile with { Rating = Math.Max(0, checked(profile.Rating + delta)), LastGame = game };
         }
         if (scores.Count != 0) throw new InvalidDataException("Unknown player");

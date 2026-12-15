@@ -23,7 +23,7 @@ public interface IUserRepository
     Profile Register(string tokenHash, int initialRating);
     Profile? Find(string tokenHash);
     MatchResult? Result(Guid game);
-    void Complete(Guid game, MatchResult result, int step);
+    void Complete(Guid game, MatchResult result, IReadOnlyDictionary<string, int> changes);
 }
 
 public interface ICheckpoints

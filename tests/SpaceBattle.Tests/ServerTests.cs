@@ -150,10 +150,24 @@ public sealed class ServerTests : IDisposable
         var b = users.Register("other", 100);
         var result = new MatchResult(0, 1, [new(a.Id, 0, 0, 1), new(b.Id, 1, 1, 0)]);
         var id = Guid.NewGuid();
-        users.Complete(id, result, 15);
-        users.Complete(id, result, 15);
+        users.Complete(id, result, Rating.Changes(result, 15));
+        users.Complete(id, result, Rating.Changes(result, 15));
         Assert.Equal(0, users.Find("test")!.Rating);
         Assert.Equal(115, users.Find("other")!.Rating);
+    }
+
+    [Fact]
+    public async Task OnlyOneWriterCanAcquireTheDirectoryAndStandbyCanTakeOverAfterRelease()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        Task<StorageLease> waiting;
+        using (var primary = new StorageLease(_dir.FullName))
+        {
+            Assert.Throws<IOException>(() => new StorageLease(_dir.FullName));
+            waiting = StorageLease.Acquire(_dir.FullName, 20, timeout.Token);
+            Assert.False(waiting.IsCompleted);
+        }
+        using var standby = await waiting;
     }
 
     [Fact]

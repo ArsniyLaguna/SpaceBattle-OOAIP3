@@ -1,7 +1,7 @@
 using SpaceBattle.Configuration;
 using SpaceBattle.Server;
 
-await using var app = await ServerHost.Build(args);
+var app = await ServerHost.Build(args);
 await app.RunAsync();
 
 namespace SpaceBattle.Server
@@ -13,16 +13,26 @@ namespace SpaceBattle.Server
             var builder = WebApplication.CreateBuilder(args);
             var config = builder.Configuration["configDir"] ?? Path.Combine(Directory.GetCurrentDirectory(), "config");
             var options = SettingsFile.Read<ServerOptions>(Path.Combine(config, "server.json"));
+            if (builder.Configuration["dataDir"] is { } path)
+                options = options with { DataDirectory = path };
             var rules = GameSettings.Load(Path.Combine(config, "match.json")).Match;
             var map = MapSettings.Load(Path.Combine(config, "map.json"));
             builder.Services.AddSingleton(options);
+            var lease = await StorageLease.Acquire(options.DataDirectory,
+                builder.Configuration.GetValue<int>("standbyRetryMs"), CancellationToken.None);
+            builder.Services.AddSingleton(_ => lease);
             builder.Services.AddSingleton(new Settings(rules, map.Obstacles));
             builder.Services.AddSingleton<IUserRepository>(_ => new JsonUsers(options.DataDirectory));
             builder.Services.AddSingleton<ICheckpoints>(_ => new JsonCheckpoints(options.DataDirectory));
             builder.Services.AddSingleton<MatchServer>();
             var app = builder.Build();
-            var server = app.Services.GetRequiredService<MatchServer>();
-            try { await server.Restore(); }
+            MatchServer server;
+            try
+            {
+                app.Services.GetRequiredService<StorageLease>();
+                server = app.Services.GetRequiredService<MatchServer>();
+                await server.Restore();
+            }
             catch { await app.DisposeAsync(); throw; }
             app.UseWebSockets();
             app.MapPost("/register", async (HttpContext http) =>

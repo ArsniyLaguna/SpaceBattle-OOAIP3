@@ -63,7 +63,7 @@ public sealed class MatchServer : IAsyncDisposable
                 if (await game.Advance()) break;
             await _main.EnqueueAsync(() =>
             {
-                _users.Complete(game.Id, game.Result!, _options.RatingStep);
+                _users.Complete(game.Id, game.Result!, Rating.Changes(game.Result!, _options.RatingStep));
                 foreach (var player in game.Players) _playing.Remove(player);
                 _loops.Remove(game.Id);
                 _store.Delete(game.Id);
