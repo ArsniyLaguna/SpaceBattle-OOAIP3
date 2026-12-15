@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="../SpaceBattle.Configuration/SpaceBattle.Configuration.csproj" />
+    <Using Include="SpaceBattle.Game.Match" />
+    <Using Include="SpaceBattle.Engine" />
+  </ItemGroup>
+</Project>
