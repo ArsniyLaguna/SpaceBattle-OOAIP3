@@ -1,17 +1,15 @@
-# Space Battle — первый спринт
+# Space Battle
 
-[PR №19](https://github.com/ArsniyLaguna/SpaceBattle-OOAIP3/pull/19) · [Запуски и покрытие](https://github.com/ArsniyLaguna/SpaceBattle-OOAIP3/actions/workflows/ci.yml?query=branch%3Acodex%2F19-solid-refactoring)
+[Архитектура](docs/ARCHITECTURE.md) · [Правила](docs/MATCH_RULES.md) · [План и покрытие](docs/PROJECT_CONTEXT.md) · [История](docs/history/)
 
 Учебная игра без графического интерфейса. Автоматический матч 5 на 5 выполняется 120 игровых секунд, выводит реальные события и записывает результат. Первый спринт показывает генерацию игровых команд и этапов матча по `.txt`-шаблонам, макрокоманду и отдельный scope матча.
-
-[Этап 19 — рефакторинг и исправления](docs/19-solid-refactoring.md) · [153 теста и покрытие](docs/COVERAGE.md#этап-19)
 
 ## Быстрый старт
 
 Для проверки PR до слияния в main используйте его ветку. В новом каталоге с установленным SDK .NET 8 выполните следующие команды.
 
 ```sh
-git clone --branch codex/19-solid-refactoring https://github.com/ArsniyLaguna/SpaceBattle-OOAIP3.git
+git clone --branch codex/20-engine-boundaries https://github.com/ArsniyLaguna/SpaceBattle-OOAIP3.git
 cd SpaceBattle-OOAIP3
 dotnet run --project src/SpaceBattle.Demo
 ```
@@ -30,7 +28,9 @@ dotnet test SpaceBattle.sln --collect:"XPlat Code Coverage" --results-directory 
 dotnet run --project src/SpaceBattle.Demo
 ```
 
-Настройки по умолчанию — [config/match.json](config/match.json). Отдельный файл и путь результата можно задать так:
+Настройки по умолчанию — [config/match.json](config/match.json). Рядом с файлом матча нужны [map.json](config/map.json) с препятствиями и [demo.json](config/demo.json) с параметрами пилота, начальным значением генератора и путём вывода. Для 2×2 поменяйте только `match.teamSize` на 2. Для своей конфигурации скопируйте все три файла в один каталог. В старом формате раздел demo внутри match.json больше не поддерживается.
+
+Запуск со своими путями
 
 ```sh
 dotnet run --project src/SpaceBattle.Demo -- /путь/к/настройкам.json /путь/к/результату.json
@@ -45,5 +45,3 @@ dotnet run --project src/SpaceBattle.Demo -- /путь/к/настройкам.j
 3. `MacroCommand` выполняет приказы игрового такта; общий IoC создаёт команды через фабрики, используя область `Scope` конкретного матча.
 4. Автоматическая стратегия через `IPlayerController` получает снимок матча и возвращает приказ. Это программная граница для будущих контроллеров, а не подключённая нейросеть.
 5. Игра выдаёт события, а демонстрационный запуск записывает итог и статистику.
-
-[История настройки Codecov](docs/18-codecov-coverage.md) · [Композиция движения](docs/17-composable-movement.md) · [IoC и области матчей](docs/16-ioc-and-match-scopes.md) · [Интеграция работы коллеги](docs/15-colleague-generation-integration.md) · [План и сценарий защиты](docs/SPRINT1_PRESENTATION.md) · [Описание архитектуры и SOLID](docs/SOLID_REVIEW.md) · [Тесты и покрытие](docs/COVERAGE.md) · [Правила матча](docs/MATCH_RULES.md) · [Контекст и ограничения](docs/PROJECT_CONTEXT.md)
