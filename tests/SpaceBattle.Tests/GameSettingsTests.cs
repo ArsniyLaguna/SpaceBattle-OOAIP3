@@ -11,6 +11,22 @@ public sealed class GameSettingsTests
 {
     private static string Source => Path.Combine(AppContext.BaseDirectory, "config", "match.json");
 
+    [Theory]
+    [InlineData("null", false)]
+    [InlineData("{\"match\":null}", false)]
+    [InlineData("{\"obstacles\":null}", true)]
+    public void RejectsNullConfiguration(string content, bool map)
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, content);
+            if (map) Assert.Throws<InvalidDataException>(() => MapSettings.Load(path));
+            else Assert.Throws<InvalidDataException>(() => GameSettings.Load(path));
+        }
+        finally { File.Delete(path); }
+    }
+
     [Fact]
     public void JsonChangesRuntimeSettingsWithoutChangingCode()
     {
