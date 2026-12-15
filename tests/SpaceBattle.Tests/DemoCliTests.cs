@@ -30,6 +30,18 @@ public sealed class DemoCliTests : IDisposable
         Assert.Equal(original, File.ReadAllText(path));
         Assert.Empty(_output.ToString());
     }
+    [Fact]
+    public void TwoByTwoChangesOnlyTeamSize()
+    {
+        var data = JsonNode.Parse(File.ReadAllText(Config))!;
+        data["match"]!["teamSize"] = 2;
+        File.WriteAllText(Config, data.ToJsonString());
+        var path = Path.Combine(_dir.FullName, "result.json");
+        Assert.Equal(0, Run(Config, path));
+        Assert.Equal(4, JsonNode.Parse(File.ReadAllText(path))!["Players"]!.AsArray().Count);
+        Assert.Contains("120 с | match-ended", _output.ToString());
+    }
+
     public void Dispose() => _dir.Delete(true);
 
     [Theory]

@@ -13,7 +13,7 @@ internal sealed class MovementService(MatchWorld world, IDamageService damageSer
         var start = ship.Position;
         var velocity = Cell.Velocity(ship.HeadingDegrees, world.Rules.ShipSpeed);
         var next = start.Add(velocity);
-        if (next == start || ship.Fuel < world.Rules.FuelPerMove) return;
+        if (next == start || !world.Rules.HasFuelForMove(ship.Fuel)) return;
         var boundaryHit = world.Map.Outside(next) ? world.Map.BoundaryFraction(start, next) : null;
         var obstacleHit = world.Map.FirstObstacle(start, next, world.Rules.ShipRadius);
         var impact = world.Ships.Where(other => other != ship)

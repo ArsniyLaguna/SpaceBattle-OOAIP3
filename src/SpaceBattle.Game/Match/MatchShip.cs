@@ -43,19 +43,19 @@ internal sealed class MatchShip
 
     public bool SpendFuel()
     {
-        if (Fuel < _rules.FuelPerMove) return false;
+        if (!_rules.HasFuelForMove(Fuel)) return false;
         Fuel -= _rules.FuelPerMove;
         return true;
     }
     public bool Fire()
     {
-        if (Ammo < _rules.AmmoPerShot) return false;
+        if (!_rules.HasAmmoForShot(Ammo)) return false;
         Ammo -= _rules.AmmoPerShot;
         return true;
     }
     public bool RequestSupply(int time)
     {
-        if (DeliveryAt.HasValue || time < SupplyReadyAt) return false;
+        if (!MatchRules.CourierAvailable(DeliveryAt, SupplyReadyAt, time)) return false;
         DeliveryAt = checked(time + _rules.DeliverySeconds);
         return true;
     }
@@ -64,20 +64,21 @@ internal sealed class MatchShip
         if (DeliveryAt is null || time < DeliveryAt) return false;
         Fuel = _rules.MaxFuel;
         Ammo = _rules.MaxAmmo;
+        StartCooldown(time);
+        return true;
+    }
+
+    private void StartCooldown(int time)
+    {
         DeliveryAt = null;
         SupplyReadyAt = checked(time + _rules.DeliveryCooldown);
-        return true;
     }
     public bool Damage(int damage, int time)
     {
         Hull = Math.Max(0, Hull - damage);
         if (Hull > 0) return false;
         Deaths++;
-        if (DeliveryAt.HasValue)
-        {
-            DeliveryAt = null;
-            SupplyReadyAt = checked(time + _rules.DeliveryCooldown);
-        }
+        if (DeliveryAt.HasValue) StartCooldown(time);
         return true;
     }
     public void Respawn()

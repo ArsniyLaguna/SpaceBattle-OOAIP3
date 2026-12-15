@@ -20,9 +20,9 @@ public sealed class SimplePilot : IPlayerController
     {
         ArgumentNullException.ThrowIfNull(observation);
         var self = observation.Players.Single(p => p.Player == player);
-        var canMove = self.Fuel >= _rules.FuelPerMove;
-        var canFire = self.Ammo >= _rules.AmmoPerShot;
-        if ((!canMove || !canFire) && self.DeliveryAt is null && self.SupplyReadyAt <= observation.Elapsed)
+        var canMove = _rules.HasFuelForMove(self.Fuel);
+        var canFire = _rules.HasAmmoForShot(self.Ammo);
+        if ((!canMove || !canFire) && MatchRules.CourierAvailable(self.DeliveryAt, self.SupplyReadyAt, observation.Elapsed))
             return PlayerAction.RequestSupply;
 
         var target = observation.Players.Where(p => p.Team != self.Team)

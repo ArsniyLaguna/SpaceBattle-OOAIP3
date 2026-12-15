@@ -1,6 +1,6 @@
 namespace SpaceBattle.Game.Match;
 
-/// <summary>Правила демонстрационного матча; неуточнённые значения задаются извне.</summary>
+/// <summary>Правила одного матча.</summary>
 public sealed record MatchRules
 {
     public required int Duration { get; init; }
@@ -44,4 +44,9 @@ public sealed record MatchRules
     public required double InitialAmmoFraction { get; init; }
     public required double TeamAInitialHeadingDegrees { get; init; }
     public required double TeamBInitialHeadingDegrees { get; init; }
+
+    public bool HasFuelForMove(int fuel) => fuel >= FuelPerMove;
+    public bool HasAmmoForShot(int ammo) => ammo >= AmmoPerShot;
+    public static bool CourierAvailable(int? deliveryAt, int readyAt, int now) =>
+        deliveryAt is null && now >= readyAt;
 }
