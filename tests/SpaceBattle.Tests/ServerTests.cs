@@ -128,7 +128,7 @@ public sealed class ServerTests : IDisposable
             Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(actual));
         }
         File.WriteAllText(Path.Combine(target, "matches", $"{id}.{expected.State.Elapsed % 2}.json"), "{");
-        Assert.Equal(expected.State.Elapsed - 1, new JsonCheckpoints(target).Load().Single().Ticks.Count);
+        Assert.Equal(expected.State.Elapsed - 1, new JsonCheckpoints(target).Candidates(id).Single().State.Elapsed);
     }
 
     [Fact]
@@ -146,7 +146,7 @@ public sealed class ServerTests : IDisposable
         Assert.NotNull(users.Result(game));
         Assert.IsType<Failure>(await server.Send(player, new("state")));
         Assert.IsNotType<Failure>(await server.Send(player, new("create", Size: 2)));
-        Assert.Empty(new JsonCheckpoints(_dir.FullName).Load());
+        Assert.Empty(new JsonCheckpoints(_dir.FullName).Ids());
         var a = users.Register("test", 10);
         var b = users.Register("other", 100);
         var result = new MatchResult(0, 1, [new(a.Id, 0, 0, 1), new(b.Id, 1, 1, 0)]);

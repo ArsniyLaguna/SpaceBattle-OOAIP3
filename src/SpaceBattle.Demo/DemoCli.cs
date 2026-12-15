@@ -21,7 +21,13 @@ public static class DemoCli
             var directory = Path.GetDirectoryName(config)!;
             var mapPath = Path.Combine(directory, "map.json");
             var demoPath = Path.Combine(directory, "demo.json");
-            var map = MapSettings.Load(mapPath);
+            var map = SettingsFile.BuiltIn<MapSettings>("map.json");
+            var fixedRules = SettingsFile.BuiltIn<GameSettings>("match.json").Match;
+            settings = settings with { Match = settings.Match with
+            {
+                Width = fixedRules.Width, Height = fixedRules.Height, SpawnInset = fixedRules.SpawnInset,
+                TeamASpawnPoints = null, TeamBSpawnPoints = null
+            }};
             var demo = DemoSettings.Load(demoPath);
             operation = "подготовить файл результата";
             var path = Path.GetFullPath(args.Length > 1 ? args[1] : demo.ResultFile);

@@ -1,69 +1,79 @@
 namespace SpaceBattle.Server;
 
-public sealed class Connection(string player, string tokenHash)
-{
-    public string Player { get; } = player;
-    internal string TokenHash { get; } = tokenHash;
-    private volatile bool _closed;
-    internal bool Closed => _closed;
-    internal void Close() => _closed = true;
-}
-
 internal sealed class GameSession
 {
     private readonly BattleMatch _match;
     private readonly ICheckpoints _store;
-    private readonly Replay _log;
+    private readonly int _seed;
     private readonly CommandProcessor _queue;
     private readonly List<(Connection Source, Intent Order)> _pending = [];
-    private readonly Dictionary<string, Receipt> _last = [];
-    public Guid Id => _log.Id;
-    public IEnumerable<string> Players => _log.Players;
+    private readonly Dictionary<string, Receipt> _last;
+    public Guid Id { get; }
+    public string[] Players { get; }
+    public int Elapsed => _match.Elapsed;
     public MatchResult? Result => _match.Result;
 
-    public GameSession(Replay log, ICheckpoints store, int capacity)
+    internal static BattleMatch CreateMatch(NewGame game)
     {
-        _log = log;
+        var rules = game.Settings.Rules;
+        return new BattleMatch(game.Players[..rules.TeamSize], game.Players[rules.TeamSize..], rules,
+            MeteorSequence.Create(rules, game.Seed), game.Settings.Obstacles);
+    }
+
+    internal GameSession(NewGame game, ICheckpoints store, int capacity)
+        : this(game.Id, game.Seed, CreateMatch(game), [], store, capacity, true) { }
+
+    internal GameSession(Checkpoint saved, ICheckpoints store, int capacity)
+        : this(saved.Id, saved.Seed, BattleMatch.Restore(saved.State,
+            MeteorSequence.Create(saved.State.Rules, saved.Seed, saved.State.Elapsed)), saved.Last, store, capacity, false) { }
+
+    private GameSession(Guid id, int seed, BattleMatch match, Dictionary<string, Receipt> last,
+        ICheckpoints store, int capacity, bool initial)
+    {
+        Id = id;
+        _seed = seed;
         _store = store;
-        var rules = log.Settings.Rules;
-        var random = new Random(log.Seed);
-        var half = rules.TeamSize;
-        _match = new BattleMatch(log.Players[..half], log.Players[half..], rules,
-            _ => new Cell(random.Next(rules.Width), random.Next(rules.Height)), log.Settings.Obstacles);
-        foreach (var orders in log.Ticks) Execute(orders);
-        if (log.Ticks.Count == 0) store.Save(log);
+        _match = match;
+        _last = new(last);
+        Players = match.Players.Select(p => p.Player).ToArray();
+        if (initial) Save();
         _queue = CommandProcessor.Start(capacity);
     }
 
-    public Task<object> Route(Connection client, Request request) => _queue.Submit<object>(() =>
+    private void Save() => _store.Save(new(Id, _seed, _match.Capture(), new(_last)));
+
+    public Task<object> Observe(Connection link) => Dispatch(link,
+        () => new View(Id, _match.Observe(), _last.GetValueOrDefault(link.Player)));
+
+    public Task<object> Act(Connection link, Request request) => Dispatch(link, () =>
     {
-        if (client.Closed || _match.Faulted || Result != null || !Players.Contains(client.Player))
-            return new Failure("inactive");
-        if (request.Op == "state") return new View(Id, _match.Observe(), _last.GetValueOrDefault(client.Player));
-        if (request.Game != Id || request.Tick != _match.Elapsed + 1) return new Failure("stale-game-or-tick");
+        if (request.Game != Id || request.Tick != Elapsed + 1) return new Failure("stale-game-or-tick");
         if (request.Action is not {} action || !Enum.IsDefined(action)) return new Failure("invalid-action");
-        if (_pending.Count(p => !p.Source.Closed && p.Source.Player == client.Player) >= _log.Settings.Rules.MaxActionsPerPlayerPerTick)
-            return new Failure("limit");
-        _pending.Add((client, new(client.Player, action)));
+        // До границы такта можно заменить только приказ закрытого соединения.
+        if (_pending.Any(p => !p.Source.Closed && p.Source.Player == link.Player)) return new Failure("limit");
+        _pending.Add((link, new(link.Player, action)));
         return new { queued = request.Tick };
     });
+
+    private Task<object> Dispatch(Connection client, Func<object> run) => _queue.Submit<object>(() =>
+        client.Closed || _match.Faulted || Result != null || !Players.Contains(client.Player)
+            ? new Failure("inactive") : run());
 
     public Task<bool> Advance() => _queue.EnqueueAsync(() =>
     {
         var orders = _pending.Where(p => !p.Source.Closed).Select(p => p.Order).ToArray();
         _pending.Clear();
-        Execute(orders);
-        _log.Ticks.Add(orders);
-        _store.Save(_log);
+        Execute(_match, orders, _last);
+        Save();
         return Result != null;
     });
 
-    private void Execute(Intent[] orders)
+    internal static void Execute(BattleMatch match, Intent[] orders, Dictionary<string, Receipt> last)
     {
-        foreach (var order in orders) _match.Submit(order.Player, order.Action);
-        _match.Tick();
+        foreach (var order in orders) match.Submit(order.Player, order.Action);
+        match.Tick();
         foreach (var order in orders)
-            _last[order.Player] = new(_match.Elapsed, order.Action, _match.LastRefusal(order.Player));
+            last[order.Player] = new(match.Elapsed, order.Action, match.LastRefusal(order.Player));
     }
 
     public Task Stop() => _queue.SoftStop();

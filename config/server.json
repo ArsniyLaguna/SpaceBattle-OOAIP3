@@ -1,8 +1,9 @@
 {
   "queueCapacity": 256,
   "tickMilliseconds": 1000,
-  "teamSizes": [2, 5],
   "initialRating": 1000,
   "ratingStep": 15,
-  "dataDirectory": "server-data"
+  "dataDirectory": "server-data",
+  "idleSeconds": 60,
+  "messageBytes": 4096
 }

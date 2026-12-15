@@ -10,6 +10,7 @@ internal sealed class Rooms
     }
     private readonly Dictionary<Guid, Room> _rooms = [];
     private readonly Dictionary<string, Guid> _waiting = [];
+    internal Guid? Current(string player) => _waiting.TryGetValue(player, out var id) ? id : null;
     internal bool Contains(string player) => _waiting.ContainsKey(player);
     internal RoomInfo[] List() => _rooms.Select(p => new RoomInfo(p.Key, p.Value.Players.Count, p.Value.Settings)).ToArray();
 
@@ -23,7 +24,7 @@ internal sealed class Rooms
         return id;
     }
 
-    internal object Join(Guid id, string player, Action<Replay> start)
+    internal object Join(Guid id, string player, Action<NewGame> start)
     {
         if (!_rooms.TryGetValue(id, out var room)) return new Failure("room-unavailable");
         if (room.Players.Count + 1 < 2 * room.Settings.Rules.TeamSize)
@@ -35,7 +36,7 @@ internal sealed class Rooms
         // До успешного создания игры состав комнаты не меняется.
         var players = room.Players.Append(player).ToArray();
         Random.Shared.Shuffle(players);
-        start(new(id, room.Settings, players, Random.Shared.Next(), []));
+        start(new(id, room.Settings, players, Random.Shared.Next()));
         foreach (var member in room.Players) _waiting.Remove(member);
         _rooms.Remove(id);
         return new { game = id };

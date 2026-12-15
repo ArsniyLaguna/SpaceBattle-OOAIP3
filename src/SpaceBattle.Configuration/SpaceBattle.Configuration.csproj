@@ -1,1 +1,7 @@
-<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><ProjectReference Include="../SpaceBattle.Game/SpaceBattle.Game.csproj" /></ItemGroup></Project>
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../SpaceBattle.Game/SpaceBattle.Game.csproj" />
+    <EmbeddedResource Include="../../config/map.json" LogicalName="map.json" />
+    <EmbeddedResource Include="../../config/match.json" LogicalName="match.json" />
+  </ItemGroup>
+</Project>

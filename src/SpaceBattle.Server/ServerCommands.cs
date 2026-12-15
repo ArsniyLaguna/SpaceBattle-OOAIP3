@@ -1,0 +1,35 @@
+using static SpaceBattle.Server.CommandRouter;
+
+namespace SpaceBattle.Server;
+
+internal sealed class ServerCommands(Rooms rooms, GameManager games, IUserRepository users,
+    IReadOnlyDictionary<int, Settings> settings)
+{
+    internal CommandRouter CreateRouter()
+    {
+        var router = new CommandRouter();
+        router.Register("me", (link, _) => Reply(Info(link)));
+        router.Register("rooms", (_, _) => Reply(rooms.List()));
+        router.Register("modes", (_, _) => Reply(settings.Keys.ToArray()));
+        router.Register("leave", (link, _) => Reply(new { left = rooms.Leave(link.Player) }));
+        router.Register("create", Free((player, request) =>
+            request.Size is int size && settings.TryGetValue(size, out var choice)
+                ? new { room = rooms.Create(player, choice) } : new Failure("invalid-request")));
+        router.Register("join", Free((player, request) => request.Room is Guid id
+            ? rooms.Join(id, player, games.Start) : new Failure("invalid-request")));
+        router.Register("state", (link, _) => games.Current(link.Player)?.Observe(link) ?? Reply(new Failure("no-game")));
+        router.Register("act", (link, request) => games.Current(link.Player)?.Act(link, request) ?? Reply(new Failure("no-game")));
+        return router;
+    }
+
+    private Func<Connection, Request, Task<object>> Free(Func<string, Request, object> handler) =>
+        (link, request) => Reply(rooms.Contains(link.Player) || games.Current(link.Player) != null
+            ? new Failure("already-participating") : handler(link.Player, request));
+
+    private PlayerInfo Info(Connection link)
+    {
+        var profile = users.Find(link.TokenHash)!;
+        return new(profile, rooms.Current(link.Player), games.Current(link.Player)?.Id,
+            profile.LastGame is Guid last ? users.Result(last) : null, games.Aborted(link.Player));
+    }
+}

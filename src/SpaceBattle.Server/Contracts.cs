@@ -2,8 +2,9 @@ using System.Text.Json.Serialization;
 
 namespace SpaceBattle.Server;
 
+public sealed record LobbyOptions(int[] TeamSizes);
 public sealed record ServerOptions(int QueueCapacity, int TickMilliseconds, int[] TeamSizes,
-    int InitialRating, int RatingStep, string DataDirectory);
+    int InitialRating, int RatingStep, string DataDirectory, int IdleSeconds = 60, int MessageBytes = 4096);
 
 public sealed record Profile(string Id, int Rating, Guid? LastGame = null);
 public sealed record Settings(MatchRules Rules, IReadOnlyList<Cell> Obstacles);
@@ -11,7 +12,9 @@ public sealed record RoomInfo(Guid Id, int Count, Settings Settings);
 public sealed record Intent(string Player, PlayerAction Action);
 public sealed record Receipt(int Tick, PlayerAction Action, string? Refusal);
 public sealed record View(Guid Game, MatchObservation State, Receipt? Last);
-public sealed record Replay(Guid Id, Settings Settings, string[] Players, int Seed, List<Intent[]> Ticks);
+public sealed record NewGame(Guid Id, Settings Settings, string[] Players, int Seed);
+public sealed record Checkpoint(Guid Id, int Seed, MatchSnapshot State, Dictionary<string, Receipt> Last);
+public sealed record PlayerInfo(Profile Profile, Guid? Room, Guid? Game, MatchResult? Result, Guid? AbortedGame);
 public sealed record Failure(string Error);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -23,12 +26,16 @@ public interface IUserRepository
     Profile Register(string tokenHash, int initialRating);
     Profile? Find(string tokenHash);
     MatchResult? Result(Guid game);
+    void Abort(Guid game);
+    bool Aborted(Guid game);
     void Complete(Guid game, MatchResult result, IReadOnlyDictionary<string, int> changes);
 }
 
 public interface ICheckpoints
 {
-    void Save(Replay replay);
-    IEnumerable<Replay> Load();
+    void Save(Checkpoint checkpoint);
+    IEnumerable<Guid> Ids();
+    IEnumerable<Checkpoint> Candidates(Guid id);
+    void Quarantine(Guid id);
     void Delete(Guid id);
 }

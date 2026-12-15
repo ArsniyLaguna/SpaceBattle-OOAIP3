@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Security.Cryptography;
 
 namespace SpaceBattle.Server;
 
@@ -20,7 +19,7 @@ internal static class AtomicJson
 // Доступ сериализован общей очередью сервера. Публикуем копию только после успешной записи.
 public sealed class JsonUsers(string directory) : IUserRepository
 {
-    private sealed record Data(Dictionary<string, Profile> Users, Dictionary<Guid, MatchResult> Results);
+    private sealed record Data(Dictionary<string, Profile> Users, Dictionary<Guid, MatchResult> Results, HashSet<Guid>? Aborted = null);
     private readonly string _path = Path.Combine(directory, "users.json");
     private Data _data = Read(Path.Combine(directory, "users.json"));
 
@@ -38,13 +37,20 @@ public sealed class JsonUsers(string directory) : IUserRepository
     {
         var profile = new Profile(Guid.NewGuid().ToString("N"), initialRating);
         var users = new Dictionary<string, Profile>(_data.Users) { { tokenHash, profile } };
-        Commit(new(users, _data.Results));
+        Commit(_data with { Users = users });
         return profile;
+    }
+
+    public bool Aborted(Guid game) => _data.Aborted?.Contains(game) == true;
+    public void Abort(Guid game)
+    {
+        if (Result(game) == null && !Aborted(game))
+            Commit(_data with { Aborted = new HashSet<Guid>(_data.Aborted ?? []) { game } });
     }
 
     public void Complete(Guid game, MatchResult result, IReadOnlyDictionary<string, int> changes)
     {
-        if (Result(game) != null) return;
+        if (Result(game) != null || Aborted(game)) return;
         var users = new Dictionary<string, Profile>(_data.Users);
         var scores = new Dictionary<string, int>(changes);
         foreach (var (key, profile) in _data.Users)
@@ -53,57 +59,12 @@ public sealed class JsonUsers(string directory) : IUserRepository
             users[key] = profile with { Rating = Math.Max(0, checked(profile.Rating + delta)), LastGame = game };
         }
         if (scores.Count != 0) throw new InvalidDataException("Unknown player");
-        Commit(new(users, new(_data.Results) { [game] = result }));
+        Commit(_data with { Users = users, Results = new(_data.Results) { [game] = result } });
     }
 
     private void Commit(Data next)
     {
         AtomicJson.Write(_path, next);
         _data = next;
-    }
-}
-
-public sealed class JsonCheckpoints : ICheckpoints
-{
-    private sealed record Envelope(int Version, byte[] Payload, string Digest);
-    private readonly string _directory;
-    public JsonCheckpoints(string directory)
-    {
-        _directory = Path.Combine(directory, "matches");
-        Directory.CreateDirectory(_directory);
-    }
-
-    private string Slot(Guid id, int index) => Path.Combine(_directory, $"{id}.{index}.json");
-
-    public void Save(Replay replay)
-    {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(replay);
-        AtomicJson.Write(Slot(replay.Id, replay.Ticks.Count % 2),
-            new Envelope(1, bytes, Convert.ToHexString(SHA256.HashData(bytes))));
-    }
-
-    private static Replay? Read(string file)
-    {
-        try
-        {
-            var entry = JsonSerializer.Deserialize<Envelope>(File.ReadAllBytes(file));
-            if (entry is not { Version: 1, Payload: not null } ||
-                Convert.ToHexString(SHA256.HashData(entry.Payload)) != entry.Digest) return null;
-            return JsonSerializer.Deserialize<Replay>(entry.Payload);
-        }
-        catch (JsonException) { return null; }
-    }
-
-    public IEnumerable<Replay> Load()
-    {
-        foreach (var group in Directory.GetFiles(_directory, "*.json").GroupBy(f => Path.GetFileName(f).Split('.')[0]))
-            yield return group.Select(Read).OfType<Replay>().Where(r => r.Id.ToString() == group.Key)
-                .MaxBy(r => r.Ticks.Count) ?? throw new InvalidDataException($"No valid checkpoint for {group.Key}");
-    }
-
-    public void Delete(Guid id)
-    {
-        File.Delete(Slot(id, 0));
-        File.Delete(Slot(id, 1));
     }
 }

@@ -15,8 +15,11 @@ namespace SpaceBattle.Server
             var options = SettingsFile.Read<ServerOptions>(Path.Combine(config, "server.json"));
             if (builder.Configuration["dataDir"] is { } path)
                 options = options with { DataDirectory = path };
-            var rules = GameSettings.Load(Path.Combine(config, "match.json")).Match;
-            var map = MapSettings.Load(Path.Combine(config, "map.json"));
+            var lobbyPath = Path.Combine(config, "lobby.json");
+            if (File.Exists(lobbyPath))
+                options = options with { TeamSizes = SettingsFile.Read<LobbyOptions>(lobbyPath).TeamSizes };
+            var rules = SettingsFile.BuiltIn<GameSettings>("match.json").Match;
+            var map = SettingsFile.BuiltIn<MapSettings>("map.json");
             builder.Services.AddSingleton(options);
             var lease = await StorageLease.Acquire(options.DataDirectory,
                 builder.Configuration.GetValue<int>("standbyRetryMs"), CancellationToken.None);
@@ -41,7 +44,7 @@ namespace SpaceBattle.Server
                 try { return Results.Ok(new { token = await server.Register() }); }
                 catch (QueueUnavailableException) { return Results.StatusCode(503); }
             });
-            app.MapGet("/play", (HttpContext http) => SocketApi.Handle(http, server));
+            app.MapGet("/play", (HttpContext http) => SocketApi.Handle(http, server, options));
             return app;
         }
     }

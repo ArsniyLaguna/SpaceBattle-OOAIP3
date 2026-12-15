@@ -11,7 +11,7 @@ public static class SocketApi
         Converters = { new JsonStringEnumConverter(allowIntegerValues: false) }
     };
 
-    public static async Task Handle(HttpContext http, MatchServer server)
+    public static async Task Handle(HttpContext http, MatchServer server, ServerOptions options)
     {
         if (!http.WebSockets.IsWebSocketRequest) { http.Response.StatusCode = 400; return; }
         var auth = http.Request.Headers.Authorization.ToString();
@@ -23,11 +23,11 @@ public static class SocketApi
         try
         {
             using var socket = await http.WebSockets.AcceptWebSocketAsync();
-            var buffer = new byte[4096];
+            var buffer = new byte[options.MessageBytes];
             while (!link.Closed)
             {
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted);
-                deadline.CancelAfter(TimeSpan.FromSeconds(60));
+                deadline.CancelAfter(TimeSpan.FromSeconds(options.IdleSeconds));
                 var used = 0;
                 ValueWebSocketReceiveResult frame;
                 do

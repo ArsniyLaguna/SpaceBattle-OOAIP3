@@ -26,6 +26,13 @@ public static class SettingsFile
         Converters = { new JsonStringEnumConverter(allowIntegerValues: false) }
     };
 
+    public static T BuiltIn<T>(string name) where T : class
+    {
+        using var stream = typeof(SettingsFile).Assembly.GetManifestResourceStream(name)
+            ?? throw new InvalidDataException($"Нет встроенных настроек {name}");
+        return JsonSerializer.Deserialize<T>(stream, Options) ?? throw new InvalidDataException(name);
+    }
+
     public static T Read<T>(string path) where T : class =>
         JsonSerializer.Deserialize<T>(File.ReadAllText(path), Options)
         ?? throw new InvalidDataException($"Файл настроек пуст — {path}");
