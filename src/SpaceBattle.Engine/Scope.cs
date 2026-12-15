@@ -1,4 +1,4 @@
-namespace SpaceBattle.Game;
+namespace SpaceBattle.Engine;
 
 /// <summary>
 /// Именованные зависимости с явной родительской областью. Регистрации закрываются перед

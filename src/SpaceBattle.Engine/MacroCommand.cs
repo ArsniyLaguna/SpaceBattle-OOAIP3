@@ -1,4 +1,4 @@
-namespace SpaceBattle.Game;
+namespace SpaceBattle.Engine;
 
 /// <summary>Выполняет последовательность команд; ошибка останавливает последующие шаги.</summary>
 public sealed class MacroCommand : ICommand

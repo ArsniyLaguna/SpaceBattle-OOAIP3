@@ -1,4 +1,4 @@
-namespace SpaceBattle.Game;
+namespace SpaceBattle.Engine;
 
 /// <summary>Разрешает зависимости в текущей области потока; областями управляет владелец контейнера.</summary>
 public sealed class Ioc(Scope root)
