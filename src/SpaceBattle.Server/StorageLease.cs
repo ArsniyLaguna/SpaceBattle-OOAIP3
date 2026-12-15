@@ -14,12 +14,21 @@ public sealed class StorageLease : IDisposable
 
     public static async Task<StorageLease> Acquire(string directory, int retryMilliseconds, CancellationToken token)
     {
+        int? lastError = null;
         while (true)
         {
             token.ThrowIfCancellationRequested();
             try { return new StorageLease(directory); }
-            catch (IOException) when (retryMilliseconds > 0)
+            catch (IOException error) when (retryMilliseconds > 0)
             {
+                if (lastError != error.HResult)
+                {
+                    lastError = error.HResult;
+                    var busy = OperatingSystem.IsWindows() ? (error.HResult & 0xffff) is 32 or 33
+                        : error.HResult == (OperatingSystem.IsMacOS() ? 35 : 11);
+                    var reason = busy ? "Active writer" : "Storage error";
+                    Console.Error.WriteLine($"{reason}, retrying {directory} ({error.HResult}): {error.Message}");
+                }
                 await Task.Delay(retryMilliseconds, token);
             }
         }

@@ -26,14 +26,30 @@ public sealed class JsonCheckpoints : ICheckpoints
         .Select(path => Path.GetFileName(path).Split('.')[0])
         .Where(name => Guid.TryParseExact(name, "D", out _)).Select(Guid.Parse).Distinct();
 
-    public IEnumerable<Checkpoint> Candidates(Guid id) =>
-        new[] { Read(id, 0), Read(id, 1) }.OfType<Checkpoint>()
-            .OrderByDescending(c => c.State.Elapsed);
+    public IEnumerable<Checkpoint> Candidates(Guid id)
+    {
+        var valid = new List<Checkpoint>(2);
+        Exception? unavailable = null;
+        for (int i = 0; i < 2; i++)
+        {
+            try
+            {
+                if (Read(id, i) is { } saved) valid.Add(saved);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                unavailable = ex;
+                Console.Error.WriteLine($"Cannot read {Slot(id, i)}: {ex.Message}");
+            }
+        }
+        foreach (var saved in valid.OrderByDescending(c => c.State.Elapsed)) yield return saved;
+        // Временная недоступность файла не означает повреждение данных.
+        if (unavailable != null && valid.Count == 0) throw new IOException("Cannot read snapshots", unavailable);
+    }
 
     private Checkpoint? Read(Guid id, int index)
     {
         var path = Slot(id, index);
-        if (!File.Exists(path)) return null;
         try
         {
             var entry = JsonSerializer.Deserialize<Envelope>(File.ReadAllBytes(path));
@@ -48,6 +64,7 @@ public sealed class JsonCheckpoints : ICheckpoints
             return checkpoint is { State: not null, Last: not null } && checkpoint.Id == id &&
                 checkpoint.State.Elapsed % 2 == index ? checkpoint : null;
         }
+        catch (FileNotFoundException) { return null; }
         catch (Exception ex) when (ex is JsonException or InvalidDataException or ArgumentException
             or InvalidOperationException or KeyNotFoundException or NullReferenceException or OverflowException)
         {
