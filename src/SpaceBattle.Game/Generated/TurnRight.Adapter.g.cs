@@ -7,7 +7,7 @@ internal sealed class TurnRightAdapter(MatchShip ship, MatchWorld world) : ITurn
 {
     public void TurnRight()
     {
-        ship.Turn();
+        ship.TurnRight();
         world.Log("turn", ship);
     }
 }

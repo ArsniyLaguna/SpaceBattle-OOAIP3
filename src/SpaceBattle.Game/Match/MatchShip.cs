@@ -22,8 +22,10 @@ internal sealed class MatchShip
     public int SupplyReadyAt { get; private set; }
 
     public PlayerState State() => new(Player, Team, Position, Spawn, HeadingDegrees, Hull, Fuel, Ammo, Kills, Deaths, DeliveryAt, SupplyReadyAt);
-    public void Turn() => HeadingDegrees = (HeadingDegrees + _rules.TurnDegrees) % 360;
-    public void TurnLeft() => HeadingDegrees = (HeadingDegrees - _rules.TurnDegrees + 360) % 360;
+    public void TurnRight() => Rotate(_rules.TurnDegrees);
+    public void TurnLeft() => Rotate(-_rules.TurnDegrees);
+    private void Rotate(double degrees) => HeadingDegrees = (HeadingDegrees + degrees + 360) % 360;
+
     private sealed class LinearTarget(MatchShip ship, Cell velocity) : ILinearMovable
     {
         public Cell Position { get => ship.Position; set => ship.Position = value; }

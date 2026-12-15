@@ -35,28 +35,24 @@ internal static class SpecificationValidator
         {
             if (node is not JsonObject entry)
                 throw new InvalidDataException("Действие должно быть объектом.");
-            ValidateProperties(entry, "name", "code", "role", "method", "adapterParams", "adapterArgs", "effects");
+            ValidateProperties(entry, "name", "code", "role", "method", "adapterParams", "effects");
             var action = ReadString(entry, "name");
             if (entry["code"] is not JsonValue codeValue || !codeValue.TryGetValue<int>(out var code) || code < 0 || !codes.Add(code))
                 throw new InvalidDataException("Код действия должен быть уникальным неотрицательным целым числом.");
             var role = ReadString(entry, "role");
             var method = ReadString(entry, "method");
             var adapterParams = ReadString(entry, "adapterParams");
-            var adapterArgs = ReadString(entry, "adapterArgs");
             if (!IsIdentifier(action) || !IsIdentifier(role) || !IsIdentifier(method))
                 throw new InvalidDataException("Действие, роль и метод должны быть идентификаторами.");
             if (string.IsNullOrWhiteSpace(adapterParams))
                 throw new InvalidDataException($"У действия '{action}' не заданы параметры адаптера.");
             var parameters = ParameterNames(adapterParams!);
-            if (!IsArgumentList(adapterArgs))
-                throw new InvalidDataException($"Некорректный список аргументов у действия '{action}'.");
-            if (!parameters.SequenceEqual(adapterArgs!.Split(',').Select(part => part.Trim()), StringComparer.Ordinal) ||
-                !adapterParams!.Split(',').Any(part => part.Trim() == "MatchShip ship"))
-                throw new InvalidDataException($"У действия '{action}' параметры и аргументы адаптера должны совпадать и включать MatchShip ship.");
+            if (!adapterParams!.Split(',').Any(part => part.Trim() == "MatchShip ship"))
+                throw new InvalidDataException($"У действия '{action}' параметры адаптера должны включать MatchShip ship.");
             if (!names.Add(action!))
                 throw new InvalidDataException($"Действие '{action}' указано дважды.");
             var effects = EffectValidator.Read(entry, action!, parameters);
-            result.Add(new ActionSpec(action!, code, role!, method!, adapterParams!, adapterArgs!, effects));
+            result.Add(new ActionSpec(action!, code, role!, method!, adapterParams!, string.Join(", ", parameters), effects));
         }
         return result;
     }
@@ -74,11 +70,5 @@ internal static class SpecificationValidator
             names.Add(tokens[^1]);
         }
         return names;
-    }
-
-    private static bool IsArgumentList(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value)) return false;
-        return value.Split(',').All(part => IsIdentifier(part.Trim()));
     }
 }

@@ -4,7 +4,6 @@
       "role": "IMovable",
       "method": "Move",
       "adapterParams": "MatchShip ship, MovementService movement",
-      "adapterArgs": "ship, movement",
       "effects": [
         {
           "verb": "Move",
@@ -21,7 +20,6 @@
       "role": "ITurnLeft",
       "method": "TurnLeft",
       "adapterParams": "MatchShip ship, MatchWorld world",
-      "adapterArgs": "ship, world",
       "effects": [
         {
           "verb": "TurnLeft",
@@ -43,10 +41,9 @@
       "role": "ITurnRight",
       "method": "TurnRight",
       "adapterParams": "MatchShip ship, MatchWorld world",
-      "adapterArgs": "ship, world",
       "effects": [
         {
-          "verb": "Turn",
+          "verb": "TurnRight",
           "receiver": "ship"
         },
         {
@@ -65,7 +62,6 @@
       "role": "IWeapon",
       "method": "Fire",
       "adapterParams": "MatchShip ship, ProjectileService projectiles",
-      "adapterArgs": "ship, projectiles",
       "effects": [
         {
           "verb": "Fire",
@@ -82,7 +78,6 @@
       "role": "ISupplyRequester",
       "method": "RequestSupply",
       "adapterParams": "MatchShip ship, MatchWorld world",
-      "adapterArgs": "ship, world",
       "effects": [
         {
           "verb": "Log",

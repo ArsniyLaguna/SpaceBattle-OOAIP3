@@ -51,7 +51,7 @@ public sealed class CodegenExpansionTests
         {
             var spec = Path.Combine(dir, "actions.json");
             File.Copy(Path.Combine(Path.GetDirectoryName(Specification)!, "rules.json"), Path.Combine(dir, "rules.json"));
-            File.WriteAllText(spec, """{"actions":[{"name":"Boost","code":7,"role":"IMovable","method":"Move","adapterParams":"MatchShip ship, MovementService movement","adapterArgs":"ship, movement","effects":[{"verb":"Move","receiver":"movement","args":["ship"]}]}]}""");
+            File.WriteAllText(spec, """{"actions":[{"name":"Boost","code":7,"role":"IMovable","method":"Move","adapterParams":"MatchShip ship, MovementService movement","effects":[{"verb":"Move","receiver":"movement","args":["ship"]}]}]}""");
             var result = new CodeGenerator().Generate(Templates, spec);
             Assert.Equal(6, result.Count);
             Assert.Contains("class BoostCommand", result["Boost.Command.g.cs"]);
