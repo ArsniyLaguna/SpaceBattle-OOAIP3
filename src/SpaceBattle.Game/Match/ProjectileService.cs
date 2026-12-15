@@ -13,6 +13,10 @@ internal sealed class ProjectileService
         Contacts = new ProjectileContacts(world, damage, _torpedoes);
     }
 
+    internal SavedProjectile[] Save() => _torpedoes.Select(t => t.Save()).ToArray();
+    internal void Restore(IEnumerable<SavedProjectile> shots) =>
+        _torpedoes.AddRange(shots.Select(shot => new Torpedo(_world, shot)));
+
     public int TorpedoCount => _torpedoes.Count;
     public IReadOnlyList<TorpedoState> Snapshot() =>
         _torpedoes.Select(torpedo => new TorpedoState(torpedo.Owner.Player, torpedo.Position, torpedo.HeadingDegrees)).ToList().AsReadOnly();

@@ -264,13 +264,14 @@ public class BattleMatchTests
     }
 
     [Fact]
-    public void CommandLimitCanBeConfiguredWithoutChangingTickCode()
+    public void OneOrderPerPlayerIsAnInvariant()
     {
-        var game = New(Rules with { MaxActionsPerPlayerPerTick = 2 });
+        Assert.Throws<ArgumentOutOfRangeException>(() => New(Rules with { MaxActionsPerPlayerPerTick = 2 }));
+        var game = New(Rules);
         game.Submit("A", PlayerAction.Move);
-        game.Submit("A", PlayerAction.Move);
-        Assert.Throws<InvalidOperationException>(() => game.Submit("A", PlayerAction.Move));
+        Assert.Throws<InvalidOperationException>(() => game.Submit("A", PlayerAction.TurnLeft));
         game.Tick();
+        Act(game, "A", PlayerAction.Move);
         Assert.Equal(new Cell(3, 1), State(game, "A").Position);
     }
 

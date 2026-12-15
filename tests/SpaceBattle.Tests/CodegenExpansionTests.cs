@@ -192,25 +192,28 @@ public sealed class CodegenExpansionTests
     }
 
     [Fact]
-    public void AllGeneratedActionsRunInOneMacroAndDoNotAffectAnotherMatch()
+    public void GeneratedActionsAcrossTicksDoNotAffectAnotherMatch()
     {
         var rules = GameSettings.Load(Config).Match with
         {
-            TeamSize = 1, MaxActionsPerPlayerPerTick = 5, MeteorInterval = 1000,
+            TeamSize = 1, MeteorInterval = 1000,
             TeamASpawnPoints = null, TeamBSpawnPoints = null
         };
         var first = new BattleMatch(["A"], ["B"], rules, _ => new Cell(10, 0));
         var second = new BattleMatch(["A"], ["B"], rules, _ => new Cell(10, 0));
+        var events = new List<GameEvent>();
         foreach (var action in new[] { PlayerAction.TurnRight, PlayerAction.TurnLeft, PlayerAction.Move, PlayerAction.Fire, PlayerAction.RequestSupply })
+        {
             first.Submit("A", action);
-        var events = first.Tick();
+            events.AddRange(first.Tick());
+        }
         var moved = first.Players.Single(p => p.Player == "A");
         var untouched = second.Players.Single(p => p.Player == "A");
         Assert.Equal(0, moved.HeadingDegrees);
         Assert.Equal(new Cell(2, 5), moved.Position);
         Assert.Equal(48, moved.Fuel);
         Assert.Equal(4, moved.Ammo);
-        Assert.Equal(6, moved.DeliveryAt);
+        Assert.Equal(10, moved.DeliveryAt);
         Assert.Equal(new[] { "turn", "turn", "move", "fire", "supply-requested" }, events.Select(e => e.Kind));
         Assert.Equal(new Cell(1, 5), untouched.Position);
         Assert.Equal(50, untouched.Fuel);

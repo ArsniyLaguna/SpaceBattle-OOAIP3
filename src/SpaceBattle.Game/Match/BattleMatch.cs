@@ -1,7 +1,7 @@
 namespace SpaceBattle.Game.Match;
 
 /// <summary>Управляет жизненным циклом матча. Требует последовательного доступа.</summary>
-public sealed class BattleMatch
+public sealed partial class BattleMatch
 {
     private bool _executing;
     private readonly MatchComposition.Components _components;

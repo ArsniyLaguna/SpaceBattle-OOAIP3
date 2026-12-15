@@ -9,7 +9,7 @@ public static class MatchRulesValidator
         ArgumentOutOfRangeException.ThrowIfLessThan(rules.Width, 5);
         ArgumentOutOfRangeException.ThrowIfLessThan(rules.Height, rules.TeamSize);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rules.MaxHull);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rules.MaxActionsPerPlayerPerTick);
+        ArgumentOutOfRangeException.ThrowIfNotEqual(rules.MaxActionsPerPlayerPerTick, 1);
         ArgumentOutOfRangeException.ThrowIfNegative(rules.TorpedoDamage);
         ArgumentOutOfRangeException.ThrowIfNegative(rules.ScorePerDeath);
         if (rules.CollisionDamage < 0) throw new ArgumentOutOfRangeException(nameof(rules.CollisionDamage));

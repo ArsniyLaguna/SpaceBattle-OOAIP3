@@ -18,6 +18,16 @@ internal sealed class MatchWorld
     public int ScoreA { get; private set; }
     public int ScoreB { get; private set; }
     public int Elapsed { get; private set; }
+    internal void Restore(MatchSnapshot state)
+    {
+        if (state.Elapsed < 0 || state.Elapsed > Rules.Duration || state.ScoreA < 0 || state.ScoreB < 0 ||
+            state.Players.Length != _ships.Count) throw new InvalidDataException("Некорректное состояние матча.");
+        foreach (var player in state.Players) FindShip(player.Player).Restore(player);
+        Elapsed = state.Elapsed;
+        ScoreA = state.ScoreA;
+        ScoreB = state.ScoreB;
+    }
+
     public void AdvanceTime() => Elapsed++;
 
     public void AwardOpponentOf(MatchShip victim)

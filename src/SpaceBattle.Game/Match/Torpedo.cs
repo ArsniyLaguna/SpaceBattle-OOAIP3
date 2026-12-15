@@ -13,6 +13,19 @@ internal sealed class Torpedo
         _startingOverlaps = ships.Where(ship => ship != owner && DistanceSquared(Position, ship.Position) <= radiusSquared).ToHashSet();
     }
 
+    internal Torpedo(MatchWorld world, SavedProjectile state)
+    {
+        if (world.Map.Outside(state.Position) || !double.IsFinite(state.HeadingDegrees))
+            throw new InvalidDataException("Некорректная позиция торпеды.");
+        Owner = world.FindShip(state.Owner);
+        Position = state.Position;
+        HeadingDegrees = state.HeadingDegrees;
+        _startingOverlaps = state.Overlaps.Select(world.FindShip).ToHashSet();
+    }
+
+    internal SavedProjectile Save() => new(Owner.Player, Position, HeadingDegrees,
+        _startingOverlaps.Select(ship => ship.Player).ToArray());
+
     public MatchShip Owner { get; }
     public double HeadingDegrees { get; }
     public Cell Position { get; set; }

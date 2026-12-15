@@ -30,6 +30,24 @@ internal sealed class MatchShip
     }
 
     public PlayerState State() => new(Player, Team, Position, Spawn, HeadingDegrees, Hull, Fuel, Ammo, Kills, Deaths, DeliveryAt, SupplyReadyAt);
+    internal void Restore(PlayerState state)
+    {
+        if (Player != state.Player || Team != state.Team || Spawn != state.Spawn ||
+            state.Position.IsOutside(_rules.Width, _rules.Height) || !double.IsFinite(state.HeadingDegrees) ||
+            state.Hull <= 0 || state.Hull > _rules.MaxHull || state.Ammo < 0 || state.Ammo > _rules.MaxAmmo ||
+            state.Fuel < 0 || state.Fuel > _rules.MaxFuel || state.Deaths < 0 || state.Kills < 0)
+            throw new InvalidDataException("Некорректное состояние корабля.");
+        Position = state.Position;
+        HeadingDegrees = state.HeadingDegrees;
+        Hull = state.Hull;
+        Fuel = state.Fuel;
+        Ammo = state.Ammo;
+        Kills = state.Kills;
+        Deaths = state.Deaths;
+        DeliveryAt = state.DeliveryAt;
+        SupplyReadyAt = state.SupplyReadyAt;
+    }
+
     public void TurnRight() => Rotate(_rules.TurnDegrees);
     public void TurnLeft() => Rotate(-_rules.TurnDegrees);
     private void Rotate(double degrees) => HeadingDegrees = (HeadingDegrees + degrees + 360) % 360;
