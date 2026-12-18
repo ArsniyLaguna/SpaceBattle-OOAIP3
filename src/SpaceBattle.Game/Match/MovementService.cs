@@ -31,7 +31,7 @@ internal sealed class MovementService(MatchWorld world, IDamageService damageSer
         var nearest = world.Ships.Where(other => other != ship)
             .Select(other => (Ship: other, Hit: Geometry.HitFraction(start, end, other.Position,
                 2 * radius, allowSeparation: true)))
-            .Where(other => other.Hit.HasValue).MinBy(other => other.Hit);
+            .Where(other => other.Hit.HasValue).OrderBy(other => other.Hit).FirstOrDefault();
 
         // При равенстве расстояний остаётся первый контакт. До выбора мир не меняется.
         Contact[] contacts =
