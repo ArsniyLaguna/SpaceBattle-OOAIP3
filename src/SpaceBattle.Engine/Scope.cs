@@ -6,23 +6,31 @@ namespace SpaceBattle.Engine;
 /// </summary>
 public sealed class Scope(Scope? parent = null)
 {
-    private sealed record Factory(Func<Scope, object?[], object?> Create);
-    private readonly Dictionary<string, object> _values = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Func<Scope, object?[], object?>> _values = new(StringComparer.Ordinal);
     private bool _sealed;
 
     public void Register<T>(string name, T value) where T : notnull
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(value);
-        if (_sealed) throw new InvalidOperationException("Область уже закрыта для изменений.");
-        _values.Add(name, value);
+        Add(name, (_, args) =>
+        {
+            if (args.Length != 0) throw new ArgumentException($"Зависимость '{name}' не принимает аргументы.");
+            return value;
+        });
     }
 
     /// <summary>Регистрирует фабрику; при наследовании она получает область, запросившую зависимость.</summary>
     public void RegisterFactory<T>(string name, Func<Scope, object?[], T> factory) where T : notnull
     {
         ArgumentNullException.ThrowIfNull(factory);
-        Register(name, new Factory((scope, args) => factory(scope, args)));
+        Add(name, (scope, args) => factory(scope, args));
+    }
+
+    private void Add(string name, Func<Scope, object?[], object?> resolve)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (_sealed) throw new InvalidOperationException("Область уже закрыта для изменений.");
+        _values.Add(name, resolve);
     }
 
     public void Seal()
@@ -43,12 +51,8 @@ public sealed class Scope(Scope? parent = null)
 
     private object? Find(string name, Scope requestingScope, object?[] args)
     {
-        if (_values.TryGetValue(name, out var value))
-        {
-            if (value is Factory factory) return factory.Create(requestingScope, args);
-            if (args.Length != 0) throw new ArgumentException($"Зависимость '{name}' не принимает аргументы.");
-            return value;
-        }
+        if (_values.TryGetValue(name, out var resolve))
+            return resolve(requestingScope, args);
         return parent is not null ? parent.Find(name, requestingScope, args)
             : throw new KeyNotFoundException($"Зависимость '{name}' не найдена.");
     }
