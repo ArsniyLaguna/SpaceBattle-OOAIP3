@@ -1,0 +1,7 @@
+// Generated from Enum.txt. Do not edit.
+namespace SpaceBattle.Game.Match;
+
+public enum PlayerAction
+{
+    {{Members}}
+}

@@ -1,0 +1,69 @@
+name: Game and server checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Restore
+        run: dotnet restore SpaceBattle.sln
+      - name: Generate real command bindings
+        run: dotnet run --project src/SpaceBattle.CodeGen --no-restore -- templates src/SpaceBattle.Game/Generated codegen/actions.json
+      - name: Verify generated sources are current
+        shell: bash
+        run: |
+          git diff --exit-code -- src/SpaceBattle.Game/Generated
+          test -z "$(git ls-files --others --exclude-standard -- src/SpaceBattle.Game/Generated)"
+      - name: Build and test with coverage
+        run: dotnet test SpaceBattle.sln --no-restore --collect:"XPlat Code Coverage" --results-directory TestResults
+      - name: Prepare coverage report
+        shell: bash
+        run: |
+          report_count=$(find TestResults -type f -name coverage.cobertura.xml | wc -l | tr -d ' ')
+          if [ "$report_count" -ne 1 ]; then
+            echo "Expected exactly one Cobertura report; found $report_count."
+            exit 1
+          fi
+          report_path=$(find TestResults -type f -name coverage.cobertura.xml)
+          cp "$report_path" TestResults/coverage.xml
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: TestResults/**/coverage.cobertura.xml
+          if-no-files-found: warn
+      - name: Show per-module coverage
+        run: |
+          python3 - <<'PYTHON' >> "$GITHUB_STEP_SUMMARY"
+          import xml.etree.ElementTree as ET
+          report = ET.parse("TestResults/coverage.xml")
+          print("## Покрытие тестами")
+          print("| Сборка | Строки | Ветвления |")
+          print("|---|---:|---:|")
+          for item in report.findall("./packages/package"):
+              lines = float(item.attrib["line-rate"])
+              branches = float(item.attrib["branch-rate"])
+              print(f"| {item.attrib['name']} | {lines:.2%} | {branches:.2%} |")
+          PYTHON
+      - name: Run autonomous demo
+        run: dotnet run --no-build --project src/SpaceBattle.Demo > match.log
+      - name: Save match log and statistics
+        uses: actions/upload-artifact@v4
+        with:
+          name: match
+          path: |
+            match.log
+            match-result.json
+          if-no-files-found: error

@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="../SpaceBattle.Configuration/SpaceBattle.Configuration.csproj" />
+    <Using Include="SpaceBattle.Game.Match" />
+    <Using Include="SpaceBattle.Engine" />
+    <Content Include="../../config/lobby.json;../../config/server.json"
+             Link="config/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

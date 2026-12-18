@@ -1,0 +1,1 @@
+{{Guard}}{{Receiver}}.{{Verb}}({{Args}});

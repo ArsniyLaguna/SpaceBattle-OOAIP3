@@ -2,3 +2,5 @@ bin/
 obj/
 TestResults/
 .DS_Store
+match-result.json
+server-data/
