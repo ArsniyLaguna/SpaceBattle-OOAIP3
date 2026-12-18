@@ -8,9 +8,7 @@ internal interface IProjectileContacts
 /// <summary>Проверяет траекторию и изменяет положение корабля.</summary>
 internal sealed class MovementService(MatchWorld world, IDamageService damageService, IProjectileContacts projectiles)
 {
-    private enum BlockKind { Wall, Obstacle, Ship }
-
-    private sealed record Block(double? Fraction, BlockKind Kind, MatchShip? Ship = null);
+    private readonly record struct Contact(double? Fraction, Action Apply);
 
     public void Move(MatchShip ship)
     {
@@ -20,49 +18,47 @@ internal sealed class MovementService(MatchWorld world, IDamageService damageSer
         if (next == start) { ship.Reject("no-displacement"); return; }
         if (!world.Rules.HasFuelForMove(ship.Fuel)) { ship.Reject("no-fuel"); return; }
 
-        var block = FirstBlock(ship, next);
-        if (!projectiles.SurvivesCrossing(ship, next, block?.Fraction)) return;
-
-        // Топливо проверено до контактов. После несмертельного попадания его запас прежний.
-        switch (block)
-        {
-            case { Kind: BlockKind.Wall }:
-                ship.Reject("wall");
-                break;
-            case { Kind: BlockKind.Obstacle }:
-                ship.SpendFuel();
-                damageService.Apply(ship, world.Rules.MaxHull, null);
-                break;
-            case { Ship: { } ally } when ally.Team == ship.Team:
-                ship.Reject("ally");
-                break;
-            case { Ship: { } opponent }:
-                Collide(ship, opponent);
-                break;
-            default:
-                ship.TryMove(velocity);
-                world.Log("move", ship);
-                break;
-        }
+        var contact = FirstContact(ship, next, velocity);
+        if (projectiles.SurvivesCrossing(ship, next, contact.Fraction)) contact.Apply();
     }
 
-    private Block? FirstBlock(MatchShip ship, Cell end)
+    private Contact FirstContact(MatchShip ship, Cell end, Cell velocity)
     {
         var start = ship.Position;
         var radius = world.Rules.ShipRadius;
         var wall = world.Map.Outside(end) ? world.Map.BoundaryFraction(start, end) : null;
         var obstacle = world.Map.FirstObstacle(start, end, radius);
-        var ships = world.Ships.Where(other => other != ship)
-            .Select(other => new Block(Geometry.HitFraction(start, end, other.Position, 2 * radius,
-                allowSeparation: true), BlockKind.Ship, other));
+        var nearest = world.Ships.Where(other => other != ship)
+            .Select(other => (Ship: other, Hit: Geometry.HitFraction(start, end, other.Position,
+                2 * radius, allowSeparation: true)))
+            .Where(other => other.Hit.HasValue).MinBy(other => other.Hit);
 
-        // OrderBy сохраняет порядок равных контактов: стена, препятствие, корабль.
-        Block[] blocks = [new(wall, BlockKind.Wall), new(obstacle, BlockKind.Obstacle), .. ships];
-        return blocks.Where(block => block.Fraction.HasValue).OrderBy(block => block.Fraction).FirstOrDefault();
+        // При равенстве расстояний остаётся первый контакт. До выбора мир не меняется.
+        Contact[] contacts =
+        [
+            new(wall, () => ship.Reject("wall")),
+            new(obstacle, () => HitObstacle(ship)),
+            new(nearest.Hit, () => Collide(ship, nearest.Ship))
+        ];
+        return contacts.Where(c => c.Fraction.HasValue)
+            .DefaultIfEmpty(new(null, () => Advance(ship, velocity))).MinBy(c => c.Fraction);
+    }
+
+    private void Advance(MatchShip ship, Cell velocity)
+    {
+        ship.Move(velocity);
+        world.Log("move", ship);
+    }
+
+    private void HitObstacle(MatchShip ship)
+    {
+        ship.SpendFuel();
+        damageService.Apply(ship, world.Rules.MaxHull, null);
     }
 
     private void Collide(MatchShip ship, MatchShip other)
     {
+        if (other.Team == ship.Team) { ship.Reject("ally"); return; }
         ship.SpendFuel();
         var damage = world.Rules.CollisionDamage ?? world.Rules.MaxHull;
         damageService.Apply(ship, damage, other);

@@ -32,10 +32,10 @@ internal sealed class ProjectileContacts(MatchWorld world, IDamageService damage
         var targets = world.Ships.Where(ship => ship != torpedo.Owner && torpedo.CanHit(ship, start, world.Rules.ShipRadius))
             .Select(ship => (Ship: ship, Hit: Geometry.HitFraction(start, end, ship.Position, world.Rules.ShipRadius)))
             .Where(x => x.Hit.HasValue).OrderBy(x => x.Hit).ToArray();
-        var firstHit = targets.Length > 0 ? targets[0].Hit : null;
+        var firstHit = targets.FirstOrDefault().Hit;
         var obstacle = world.Map.FirstObstacle(start, end, 0);
-        if (boundary.HasValue && (!firstHit.HasValue || boundary <= firstHit)) return true;
-        if (obstacle.HasValue && (!firstHit.HasValue || obstacle <= firstHit)) return true;
+        var limit = firstHit ?? double.PositiveInfinity;
+        if (boundary <= limit || obstacle <= limit) return true;
         if (firstHit.HasValue)
         {
             // Набор попаданий фиксируется до возрождений, чтобы все корабли на одном
