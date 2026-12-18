@@ -1,8 +1,56 @@
 # Space Battle
 
-[Архитектура](docs/ARCHITECTURE.md) · [Правила](docs/MATCH_RULES.md) · [План и покрытие](docs/PROJECT_CONTEXT.md) · [История](docs/history/)
+Учебный проект по объектно-ориентированному программированию на C# и .NET 8. Две команды управляют кораблями на двумерной карте. За 120 игровых секунд нужно набрать больше очков, чем соперник. Игра работает в консоли и через сетевой API.
 
-Учебная игра без графического интерфейса. Автоматический матч 5 на 5 выполняется 120 игровых секунд, выводит реальные события и записывает результат. Первый спринт показывает генерацию игровых команд и этапов матча по `.txt`-шаблонам, макрокоманду и отдельный scope матча.
+**Demo** проводит ускоренный матч 5×5 с десятью ботами. **Server** принимает команды внешних клиентов, создаёт комнаты и ведёт несколько матчей параллельно. Оба режима используют один [BattleMatch](src/SpaceBattle.Game/Match/BattleMatch.cs) и одни правила.
+
+[Правила игры](docs/MATCH_RULES.md) · [Архитектура и восстановление](docs/ARCHITECTURE.md) · [Протокол сервера](#сервер) · [Результаты проверок](docs/PROJECT_CONTEXT.md)
+
+## Как проверить проект
+
+Понадобится .NET SDK 8.0.401 или совместимый SDK 8 согласно [global.json](global.json). Выполните из корня репозитория в ветке `main`.
+
+```sh
+dotnet restore SpaceBattle.sln
+dotnet test SpaceBattle.sln --no-restore
+dotnet run --project src/SpaceBattle.Demo
+```
+
+В терминале появятся события матча, статистика десяти игроков и итоговый счёт. Демо запишет результат в `match-result.json`. Начальные параметры заданы в [match.json](config/match.json), стратегия и начальное значение генератора случайных чисел — в [demo.json](config/demo.json).
+
+Для проверки сервера отдельно выполните
+
+```sh
+dotnet test SpaceBattle.sln --filter "FullyQualifiedName~ServerTests|FullyQualifiedName~ProcessorTests"
+```
+
+Тесты запускают локальный HTTP/WebSocket-сервер на свободном порту и проверяют очереди, права игрока, комнаты и восстановление. Сборка GitHub Actions также проверяет генерацию и публикует лог матча, статистику и покрытие. [Запуски CI](https://github.com/ArsniyLaguna/SpaceBattle-OOAIP3/actions/workflows/ci.yml)
+
+## Спринт 1. Как команда превращается в действие
+
+1. [CodeGen](src/SpaceBattle.CodeGen/Program.cs) читает [действия](codegen/actions.json), [порядок этапов](codegen/rules.json) и [семь TXT-шаблонов](templates/). Результат — [18 исходных файлов C#](src/SpaceBattle.Game/Generated/), которые участвуют в сборке игры.
+2. [MatchComposition](src/SpaceBattle.Game/Match/MatchComposition.cs) регистрирует общие фабрики в корневой области IoC. Для каждого матча создаётся дочерний Scope со своим миром и службами.
+3. [OrderProcessor](src/SpaceBattle.Game/Match/OrderProcessor.cs) собирает приказы текущего такта в [MacroCommand](src/SpaceBattle.Engine/MacroCommand.cs). Она исполняет их в порядке поступления.
+4. Для примера проследите один шаг корабля через [фабрику Move](src/SpaceBattle.Game/Generated/Move.Registration.g.cs), [команду](src/SpaceBattle.Game/Generated/Move.Command.g.cs), [адаптер](src/SpaceBattle.Game/Generated/Move.Adapter.g.cs) и [проверку траектории](src/SpaceBattle.Game/Match/MovementService.cs).
+5. [Сгенерированный порядок такта](src/SpaceBattle.Game/Generated/MatchPipeline.g.cs) задаёт исполнение приказов, полёт торпед, ход часов, падение метеоритов, доставку и фиксацию результата.
+
+Для проверки воспроизводимости запустите генератор. При исходных спецификациях вторая команда выводит пустой список изменений.
+
+```sh
+dotnet run --project src/SpaceBattle.CodeGen -- templates src/SpaceBattle.Game/Generated codegen/actions.json
+git status --short -- src/SpaceBattle.Game/Generated
+```
+
+## Спринт 2. Как сервер ведёт несколько игр
+
+| Что проверить | Реализация | Проверка |
+|---|---|---|
+| Потокобезопасная очередь | [CommandProcessor](src/SpaceBattle.Engine/CommandProcessor.cs) использует ограниченный Channel с одним читателем | [Порядок, ошибки и остановка](tests/SpaceBattle.Tests/ProcessorTests.cs) |
+| Принадлежность игрока | [ServerCommands](src/SpaceBattle.Server/ServerCommands.cs) выбирает матч по участнику соединения. [GameSession](src/SpaceBattle.Server/GameSession.cs) проверяет ID матча, номер такта и лимит действий | [Команды в чужой матч и одновременный вход](tests/SpaceBattle.Tests/ServerTests.cs) |
+| Параллельное исполнение | [MatchServer](src/SpaceBattle.Server/MatchServer.cs) обслуживает общую очередь. [GameManager](src/SpaceBattle.Server/GameManager.cs) запускает цикл каждой игры. Пять матчей используют шесть очередей | [Перенос пяти матчей](tests/SpaceBattle.Tests/HandoffTests.cs) |
+| Восстановление | [JsonCheckpoints](src/SpaceBattle.Server/JsonCheckpoints.cs) хранит два снимка на матч. [GameRecovery](src/SpaceBattle.Server/GameRecovery.cs) восстанавливает матчи по отдельности | [Повреждение файлов и сбои записи](tests/SpaceBattle.Tests/RecoveryTests.cs) |
+
+Сервер подтверждает команду после записи в общий каталог. При остановке процесса резерв загружает состояние и ожидающие команды. Клиенты подключаются к адресу резерва с прежними токенами. Условия переключения и ограничения проверки описаны в [инструкции для двух процессов](docs/ARCHITECTURE.md#восстановление).
 
 ## Сервер
 
@@ -46,45 +94,3 @@ curl -X POST http://127.0.0.1:5080/register
 Адрес 127.0.0.1 доступен только на текущем ПК. В закрытой учебной сети замените его в --urls, POST и WebSocket-адресе на адрес компьютера с сервером, например 192.168.1.10. Для подключения служит WebSocket-клиент с поддержкой заголовков. Отдельного окна входа нет. Токен выдаётся один раз, не передавайте его другим игрокам. Для реальных учётных данных используйте HTTPS и WSS.
 
 [Резервный компьютер и перенос данных](docs/ARCHITECTURE.md#восстановление).
-
-## Быстрый старт демо
-
-Для проверки PR до слияния в main используйте его ветку. В новом каталоге с установленным SDK .NET 8 выполните следующие команды.
-
-```sh
-git clone --branch codex/22-server-recovery https://github.com/ArsniyLaguna/SpaceBattle-OOAIP3.git
-cd SpaceBattle-OOAIP3
-dotnet run --project src/SpaceBattle.Demo
-```
-
-В конце появятся личные показатели десяти участников и счёт. В GitHub Actions откройте Summary конкретного запуска для просмотра покрытия и артефактов `match` и `coverage-report`. Публикация в Codecov приостановлена.
-
-## Запуск из корня проекта
-
-Нужен .NET SDK 8.0.401 или совместимый SDK 8 согласно `global.json`.
-
-```sh
-dotnet restore SpaceBattle.sln
-dotnet run --project src/SpaceBattle.CodeGen -- templates src/SpaceBattle.Game/Generated codegen/actions.json
-dotnet build SpaceBattle.sln
-dotnet test SpaceBattle.sln --collect:"XPlat Code Coverage" --results-directory TestResults
-dotnet run --project src/SpaceBattle.Demo
-```
-
-Демо читает [match.json](config/match.json) и соседний [demo.json](config/demo.json). Для 2×2 укажите teamSize 2. Сервер использует правила и карту, встроенные при сборке из match.json и map.json. Препятствия и размеры карты фиксированы также в демо. Точки появления рассчитываются для каждого размера команды. Изменяемые параметры создаваемой комнаты сейчас ограничены выбором размера команды.
-
-Запуск со своими путями
-
-```sh
-dotnet run --project src/SpaceBattle.Demo -- /путь/к/настройкам.json /путь/к/результату.json
-```
-
-При обычном запуске итог записывается в `match-result.json`. В демо игровые секунды выполняются ускоренно. Сервер запускается отдельно.
-
-## Как устроен первый спринт
-
-1. [Спецификация действий](codegen/actions.json) описывает движение, два поворота, выстрел и вызов припасов; [спецификация этапов](codegen/rules.json) — последовательность игрового такта.
-2. Семь [текстовых шаблонов](templates/) описывают адаптеры, команды, регистрации, эффекты, перечисление, отображение и конвейер. Генератор создаёт 18 C#-файлов, используемых матчем.
-3. `MacroCommand` выполняет приказы игрового такта; общий IoC создаёт команды через фабрики, используя область `Scope` конкретного матча.
-4. Автоматическая стратегия через `IPlayerController` получает снимок матча и возвращает приказ. Это программная граница для будущих контроллеров, а не подключённая нейросеть.
-5. Игра выдаёт события, а демонстрационный запуск записывает итог и статистику.
