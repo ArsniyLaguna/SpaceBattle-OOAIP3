@@ -24,12 +24,13 @@ internal sealed class Connections(IUserRepository users, int initialRating)
         return token;
     }
 
-    internal Connection? Connect(string token)
+    internal Connection? Connect(string token, out Connection? previous)
     {
+        previous = null;
         var hash = Hash(token);
         var user = users.Find(hash);
         if (user == null) return null;
-        if (_active.Remove(user.Id, out var previous)) previous.Close();
+        if (_active.Remove(user.Id, out previous)) previous.Close();
         return _active[user.Id] = new Connection(user.Id, hash);
     }
 

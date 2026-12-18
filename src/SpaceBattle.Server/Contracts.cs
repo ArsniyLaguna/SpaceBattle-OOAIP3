@@ -13,7 +13,8 @@ public sealed record Intent(string Player, PlayerAction Action);
 public sealed record Receipt(int Tick, PlayerAction Action, string? Refusal);
 public sealed record View(Guid Game, MatchObservation State, Receipt? Last);
 public sealed record NewGame(Guid Id, Settings Settings, string[] Players, int Seed);
-public sealed record Checkpoint(Guid Id, int Seed, MatchSnapshot State, Dictionary<string, Receipt> Last);
+public sealed record Checkpoint(Guid Id, int Seed, MatchSnapshot State, Dictionary<string, Receipt> Last,
+    Intent[]? Pending = null);
 public sealed record PlayerInfo(Profile Profile, Guid? Room, Guid? Game, MatchResult? Result, Guid? AbortedGame);
 public sealed record Failure(string Error);
 

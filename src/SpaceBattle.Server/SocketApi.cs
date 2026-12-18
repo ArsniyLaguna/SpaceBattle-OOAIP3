@@ -11,7 +11,7 @@ public static class SocketApi
         Converters = { new JsonStringEnumConverter(allowIntegerValues: false) }
     };
 
-    public static async Task Handle(HttpContext http, MatchServer server, ServerOptions options)
+    public static async Task Handle(HttpContext http, MatchServer server, ServerOptions options, CancellationToken stopping)
     {
         if (!http.WebSockets.IsWebSocketRequest) { http.Response.StatusCode = 400; return; }
         var auth = http.Request.Headers.Authorization.ToString();
@@ -26,7 +26,7 @@ public static class SocketApi
             var buffer = new byte[options.MessageBytes];
             while (!link.Closed)
             {
-                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted);
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted, stopping);
                 deadline.CancelAfter(TimeSpan.FromSeconds(options.IdleSeconds));
                 var used = 0;
                 ValueWebSocketReceiveResult frame;
@@ -57,6 +57,10 @@ public static class SocketApi
         }
         catch (WebSocketException) { }
         catch (OperationCanceledException) { }
-        finally { await server.Disconnect(link); }
+        finally
+        {
+            // Остановка узла переносит команды всех участников вместе с матчем.
+            if (!stopping.IsCancellationRequested) await server.Disconnect(link);
+        }
     }
 }

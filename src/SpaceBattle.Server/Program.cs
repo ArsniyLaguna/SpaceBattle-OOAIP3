@@ -44,7 +44,7 @@ namespace SpaceBattle.Server
                 try { return Results.Ok(new { token = await server.Register() }); }
                 catch (QueueUnavailableException) { return Results.StatusCode(503); }
             });
-            app.MapGet("/play", (HttpContext http) => SocketApi.Handle(http, server, options));
+            app.MapGet("/play", (HttpContext http) => SocketApi.Handle(http, server, options, app.Lifetime.ApplicationStopping));
             return app;
         }
     }

@@ -7,7 +7,8 @@ internal sealed class GameManager(CommandProcessor main, IUserRepository users, 
     private readonly Dictionary<string, GameSession> _playing = [];
     private readonly Dictionary<string, Guid> _aborted = [];
     private readonly Dictionary<Guid, Task> _loops = [];
-    private readonly CancellationTokenSource _stop = new();
+    private readonly CancellationTokenSource _stop = CancellationTokenSource.CreateLinkedTokenSource(
+        lifetime?.ApplicationStopping ?? CancellationToken.None);
 
     internal GameSession? Current(string player) => _playing.GetValueOrDefault(player);
     internal Guid? Aborted(string player) => _aborted.TryGetValue(player, out var game) ? game : null;
@@ -74,7 +75,7 @@ internal sealed class GameManager(CommandProcessor main, IUserRepository users, 
             else if (game.Result == null) await ReconnectWindow();
             using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(options.TickMilliseconds));
             while (game.Result == null && await timer.WaitForNextTickAsync(_stop.Token))
-                if (await game.Advance()) break;
+                await game.Advance();
         }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested) { return; }
         catch (Exception ex) { failure = ex; }

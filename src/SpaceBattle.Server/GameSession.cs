@@ -6,7 +6,8 @@ internal sealed class GameSession
     private readonly ICheckpoints _store;
     private readonly int _seed;
     private readonly CommandProcessor _queue;
-    private readonly List<(Connection Source, Intent Order)> _pending = [];
+    private Intent[] _pending;
+    private bool _ready;
     private readonly Dictionary<string, Receipt> _last;
     public Guid Id { get; }
     public string[] Players { get; }
@@ -21,14 +22,14 @@ internal sealed class GameSession
     }
 
     internal GameSession(NewGame game, ICheckpoints store, int capacity)
-        : this(game.Id, game.Seed, CreateMatch(game), [], store, capacity) { }
+        : this(game.Id, game.Seed, CreateMatch(game), [], [], store, capacity) { }
 
     internal GameSession(Checkpoint saved, ICheckpoints store, int capacity)
         : this(saved.Id, saved.Seed, BattleMatch.Restore(saved.State,
-            MeteorSequence.Create(saved.State.Rules, saved.Seed, saved.State.Elapsed)), saved.Last, store, capacity) { }
+            MeteorSequence.Create(saved.State.Rules, saved.Seed, saved.State.Elapsed)), saved.Last, saved.Pending ?? [], store, capacity) { _ready = true; }
 
     private GameSession(Guid id, int seed, BattleMatch match, Dictionary<string, Receipt> last,
-        ICheckpoints store, int capacity)
+        Intent[] pending, ICheckpoints store, int capacity)
     {
         Id = id;
         _seed = seed;
@@ -36,12 +37,42 @@ internal sealed class GameSession
         _match = match;
         _last = new(last);
         Players = match.Players.Select(p => p.Player).ToArray();
+        var seen = new HashSet<string>();
+        foreach (var order in pending)
+            if (order == null || !Players.Contains(order.Player) || !Enum.IsDefined(order.Action) ||
+                !seen.Add(order.Player) || Result != null)
+                throw new InvalidDataException("Invalid pending order");
+        _pending = pending;
         _queue = CommandProcessor.Start(capacity);
     }
 
-    internal Task Initialize() => _queue.EnqueueAsync(() => { Save(); return true; });
+    internal Task Initialize() => _queue.EnqueueAsync(() =>
+    {
+        Commit(_pending);
+        _ready = true;
+        return true;
+    });
 
-    private void Save() => _store.Save(new(Id, _seed, _match.Capture(), new(_last)));
+    // Один файл фиксирует мир после такта N и упорядоченные команды на N + 1.
+    private void Commit(Intent[] next)
+    {
+        _store.Save(new(Id, _seed, _match.Capture(), new(_last), next));
+        _pending = next;
+    }
+
+    internal async Task CancelOrder(string player)
+    {
+        try
+        {
+            await _queue.EnqueueAsync(() =>
+            {
+                var remaining = _pending.Where(order => order.Player != player).ToArray();
+                if (_ready && remaining.Length != _pending.Length) Commit(remaining);
+                return true;
+            });
+        }
+        catch (System.Threading.Channels.ChannelClosedException) { /* Матч уже остановлен. */ }
+    }
 
     public Task<object> Observe(Connection link) => Dispatch(link,
         () => new View(Id, _match.Observe(), _last.GetValueOrDefault(link.Player)));
@@ -50,23 +81,27 @@ internal sealed class GameSession
     {
         if (request.Game != Id || request.Tick != Elapsed + 1) return new Failure("stale-game-or-tick");
         if (request.Action is not {} action || !Enum.IsDefined(action)) return new Failure("invalid-action");
-        // До границы такта можно заменить только приказ закрытого соединения.
-        if (_pending.Any(p => !p.Source.Closed && p.Source.Player == link.Player)) return new Failure("limit");
-        _pending.Add((link, new(link.Player, action)));
+        if (_pending.Any(order => order.Player == link.Player)) return new Failure("limit");
+        try { Commit([.. _pending, new(link.Player, action)]); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new Failure("storage-unavailable");
+        }
         return new { queued = request.Tick };
     });
 
     private Task<object> Dispatch(Connection client, Func<object> run) => _queue.Submit<object>(() =>
-        client.Closed || _match.Faulted || Result != null || !Players.Contains(client.Player)
+        !_ready || client.Closed || _match.Faulted || Result != null || !Players.Contains(client.Player)
             ? new Failure("inactive") : run());
 
-    public Task<bool> Advance() => _queue.EnqueueAsync(() =>
+    public Task Advance() => _queue.EnqueueAsync(() =>
     {
-        var orders = _pending.Where(p => !p.Source.Closed).Select(p => p.Order).ToArray();
-        _pending.Clear();
-        Execute(_match, orders, _last);
-        Save();
-        return Result != null;
+        // При ошибке записи очередь уже может содержать следующие запросы.
+        _ready = false;
+        Execute(_match, _pending, _last);
+        Commit([]);
+        _ready = true;
+        return true;
     });
 
     internal static void Execute(BattleMatch match, Intent[] orders, Dictionary<string, Receipt> last)

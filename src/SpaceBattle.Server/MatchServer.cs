@@ -48,9 +48,22 @@ public sealed class MatchServer : IAsyncDisposable
         finally { _register.Release(); }
     }
 
-    public Task<Connection?> Connect(string token) => _main.Submit(() => _connections.Connect(token));
+    public Task<Connection?> Connect(string token) => _main.Submit(async () =>
+    {
+        var link = _connections.Connect(token, out var previous);
+        if (previous != null) await CancelOrder(previous);
+        return link;
+    }).Unwrap();
+
     public Task Disconnect(Connection link) => _main.EnqueueAsync(() =>
-        _connections.Disconnect(link) && _rooms.Leave(link.Player));
+    {
+        if (!_connections.Disconnect(link)) return Task.CompletedTask;
+        _rooms.Leave(link.Player);
+        return CancelOrder(link);
+    }).Unwrap();
+
+    private Task CancelOrder(Connection link) =>
+        _games.Current(link.Player)?.CancelOrder(link.Player) ?? Task.CompletedTask;
 
     public Task<object> Send(Connection link, Request request) =>
         _main.Submit(() => _connections.Current(link)
