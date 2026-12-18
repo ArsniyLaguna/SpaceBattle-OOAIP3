@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="../SpaceBattle.Engine/SpaceBattle.Engine.csproj" />
+    <InternalsVisibleTo Include="SpaceBattle.Tests" />
     <Using Include="SpaceBattle.Engine" />
   </ItemGroup>
 </Project>

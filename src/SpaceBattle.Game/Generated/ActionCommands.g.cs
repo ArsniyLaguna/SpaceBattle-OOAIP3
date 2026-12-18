@@ -23,10 +23,7 @@ internal static class ActionCommands
     }
 
     public static ICommand Create(Ioc ioc, MatchShip ship, PlayerAction action)
-    {
-        if (!Enum.IsDefined(action)) throw new ArgumentOutOfRangeException(nameof(action));
-        return ioc.Resolve<ICommand>($"command.{action}", ship);
-    }
+        => ioc.Resolve<ICommand>($"command.{action}", ship);
 
     private static MatchShip ShipArgument(object?[] args)
     {
