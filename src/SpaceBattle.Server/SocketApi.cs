@@ -8,7 +8,7 @@ public static class SocketApi
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
-        Converters = { new JsonStringEnumConverter(allowIntegerValues: false) }
+        Converters = { new PlayerActionConverter(), new JsonStringEnumConverter(allowIntegerValues: false) }
     };
 
     public static async Task Handle(HttpContext http, MatchServer server, ServerOptions options, CancellationToken stopping)

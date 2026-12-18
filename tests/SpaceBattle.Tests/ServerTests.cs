@@ -203,6 +203,9 @@ public sealed partial class ServerTests : IDisposable
             return Encoding.UTF8.GetString(buffer, 0, reply.Count);
         }
         Assert.Contains("invalid-json", await Call("""{"op":"act","player":"someone"}"""));
+        Assert.Contains("invalid-json", await Call("""{"op":"act","action":"1"}"""));
+        Assert.Contains("invalid-json", await Call("""{"op":"act","action":1}"""));
+        Assert.Contains("no-game", await Call("""{"op":"act","action":"fire"}"""));
         Assert.Contains("invalid-json", await Call("""{"op":"act","action":"TurnRight, Fire"}"""));
         Assert.Contains("rating", await Call("""{"op":"me"}"""));
         Assert.Contains("room", await Call("""{"op":"create","size":2}"""));
