@@ -4,6 +4,7 @@ namespace SpaceBattle.Server;
 internal sealed class GameManager(CommandProcessor main, IUserRepository users, ICheckpoints store,
     ServerOptions options, ILogger logger, IHostApplicationLifetime? lifetime)
 {
+    private readonly ResultPublisher _publisher = new(users, options.RatingStep, logger);
     private readonly Dictionary<string, GameSession> _playing = [];
     private readonly Dictionary<string, Guid> _aborted = [];
     private readonly Dictionary<Guid, Task> _loops = [];
@@ -62,9 +63,8 @@ internal sealed class GameManager(CommandProcessor main, IUserRepository users, 
         await Task.Delay(TimeSpan.FromSeconds(options.ReconnectSeconds), _stop.Token);
     }
 
-    private async Task Run(GameSession game, TaskCompletionSource<bool>? started)
+    private async Task Play(GameSession game, TaskCompletionSource<bool>? started)
     {
-        Exception? failure = null;
         try
         {
             if (started != null)
@@ -77,36 +77,46 @@ internal sealed class GameManager(CommandProcessor main, IUserRepository users, 
             while (game.Result == null && await timer.WaitForNextTickAsync(_stop.Token))
                 await game.Advance();
         }
-        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { return; }
-        catch (Exception ex) { failure = ex; }
         finally { await game.Stop(); }
+    }
 
-        if (failure == null)
+    private async Task Run(GameSession game, TaskCompletionSource<bool>? started)
+    {
+        try { await Play(game, started); }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { return; }
+        catch (Exception ex)
         {
-            try
-            {
-                var result = game.Result!;
-                users.Complete(game.Id, result, Rating.Changes(result, options.RatingStep));
-                logger.LogInformation("Game {Game} finished {A}:{B}", game.Id, result.ScoreA, result.ScoreB);
-            }
-            catch (Exception ex) { failure = ex; }
+            logger.LogError(ex, "Game {Game} aborted", game.Id);
+            try { users.Abort(game.Id); }
+            catch (Exception error) { logger.LogError(error, "Cannot record abort {Game}", game.Id); }
+            await Release(game, player => _aborted[player] = game.Id);
+            started?.TrySetResult(false);
+            return;
         }
+
+        try { await _publisher.Publish(game.Id, game.Result!, _stop.Token); }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { return; }
+        catch (Exception ex)
+        {
+            // До восстановления нельзя перезаписать последний результат участников новым матчем.
+            logger.LogError(ex, "Result {Game} pending until restart", game.Id);
+            return;
+        }
+        logger.LogInformation("Game {Game} finished {A}:{B}", game.Id, game.Result!.ScoreA, game.Result.ScoreB);
+        await Release(game);
+    }
+
+    private async Task Release(GameSession game, Action<string>? onAbort = null)
+    {
         await main.EnqueueAsync(() =>
         {
             foreach (var player in game.Players)
             {
                 _playing.Remove(player);
-                if (failure != null) _aborted[player] = game.Id;
+                onAbort?.Invoke(player);
             }
             return true;
         });
-        started?.TrySetResult(false);
-        if (failure != null)
-        {
-            logger.LogError(failure, "Game {Game} aborted", game.Id);
-            try { users.Abort(game.Id); }
-            catch (Exception ex) { logger.LogError(ex, "Cannot record abort {Game}", game.Id); }
-        }
         try { store.Delete(game.Id); users.Cleaned(game.Id); }
         catch (Exception ex) { logger.LogError(ex, "Cannot delete checkpoints {Game}", game.Id); }
         await main.EnqueueAsync(() => _loops.Remove(game.Id));
