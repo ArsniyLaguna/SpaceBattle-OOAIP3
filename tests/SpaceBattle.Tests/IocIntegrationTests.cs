@@ -1,5 +1,6 @@
 using SpaceBattle.Configuration;
 using SpaceBattle.Game;
+using SpaceBattle.Game.Generated;
 using SpaceBattle.Game.Match;
 using Xunit;
 
@@ -7,6 +8,18 @@ namespace SpaceBattle.Tests;
 
 public sealed class IocIntegrationTests
 {
+    [Fact]
+    public void GeneratedBindingsRejectMissingOrIncorrectServiceBeforeFirstTick()
+    {
+        var scope = new Scope();
+        var missing = Assert.Throws<KeyNotFoundException>(() => ActionCommands.ValidateDependencies(scope));
+        Assert.Contains(nameof(MatchWorld), missing.Message);
+        scope.Register(nameof(MatchWorld), new object());
+        scope.Seal();
+        var wrong = Assert.Throws<InvalidOperationException>(() => ActionCommands.ValidateDependencies(scope));
+        Assert.Contains(nameof(MatchWorld), wrong.Message);
+    }
+
     [Fact]
     public void ParentFactoryReceivesArgumentsAndDependenciesFromRequestingMatch()
     {

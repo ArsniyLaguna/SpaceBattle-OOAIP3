@@ -33,11 +33,10 @@ internal static class TemplateRenderer
         var services = new SortedSet<string>(StringComparer.Ordinal);
         var registrations = string.Join("\n        ", actions.Select(action =>
         {
-            var parameters = action.AdapterParams.Split(',').Select(part => part.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries));
-            var arguments = parameters.Select(parameter =>
+            var arguments = action.Parameters.Select(parameter =>
             {
-                if (parameter[1] == "ship") return "ShipArgument(args)";
-                var type = parameter[0];
+                if (parameter == AdapterParameter.ShipArgument) return "ShipArgument(args)";
+                var type = parameter.Type;
                 var resolve = $"scope.Resolve<{type}>(nameof({type}))";
                 services.Add(resolve);
                 return resolve;
@@ -70,7 +69,7 @@ internal static class TemplateRenderer
         .Replace("{{Role}}", action.Role, StringComparison.Ordinal)
         .Replace("{{Method}}", action.Method, StringComparison.Ordinal)
         .Replace("{{AdapterParams}}", action.AdapterParams, StringComparison.Ordinal)
-        .Replace("{{AdapterArgs}}", action.AdapterArgs, StringComparison.Ordinal)
+        .Replace("{{AdapterArgs}}", string.Join(", ", action.Parameters.Select(parameter => parameter.Name)), StringComparison.Ordinal)
         .Replace("{{Effects}}", RenderEffects(action, effectTemplate), StringComparison.Ordinal);
 
     private static string RenderEffects(ActionSpec action, string template)

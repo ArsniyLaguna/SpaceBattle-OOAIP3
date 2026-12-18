@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using SpaceBattle.CodeGen;
 using SpaceBattle.Configuration;
@@ -43,20 +42,19 @@ public sealed class CodegenExpansionTests
     }
 
     [Fact]
-    public void AnotherActionCanBeGeneratedWithoutChangingGenerator()
+    public void WhitespaceBetweenAdapterParameterTypeAndNameDoesNotChangeItsSource()
     {
+        var root = JsonNode.Parse(File.ReadAllText(Specification))!;
+        root["actions"]![0]!["adapterParams"] = "MovementService movement, MatchShip\t ship";
         var dir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
             var spec = Path.Combine(dir, "actions.json");
             File.Copy(Path.Combine(Path.GetDirectoryName(Specification)!, "rules.json"), Path.Combine(dir, "rules.json"));
-            File.WriteAllText(spec, """{"actions":[{"name":"Boost","code":7,"role":"IMovable","method":"Move","adapterParams":"MatchShip ship, MovementService movement","effects":[{"verb":"Move","receiver":"movement","args":["ship"]}]}]}""");
+            File.WriteAllText(spec, root.ToJsonString());
             var result = new CodeGenerator().Generate(Templates, spec);
-            Assert.Equal(6, result.Count);
-            Assert.Contains("class BoostCommand", result["Boost.Command.g.cs"]);
-            Assert.Contains("IMovable", result["Boost.Adapter.g.cs"]);
-            Assert.Contains("BoostRegistration", result["Boost.Registration.g.cs"]);
+            Assert.Contains("MoveRegistration.Create(scope.Resolve<MovementService>(nameof(MovementService)), ShipArgument(args))", result["ActionCommands.g.cs"]);
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -116,6 +114,9 @@ public sealed class CodegenExpansionTests
     [InlineData("unknown-argument")]
     [InlineData("unknown-receiver")]
     [InlineData("missing-effects")]
+    [InlineData("missing-ship")]
+    [InlineData("wrong-ship-type")]
+    [InlineData("duplicate-ship")]
     public void InvalidRealActionDescriptionsAreRejectedBeforeWriting(string mutation)
     {
         var root = JsonNode.Parse(File.ReadAllText(Specification))!;
@@ -129,6 +130,9 @@ public sealed class CodegenExpansionTests
             case "unknown-argument": actions[0]!["effects"]![0]!["args"]![0] = "unknown"; break;
             case "unknown-receiver": actions[0]!["effects"]![0]!["receiver"] = "missing"; break;
             case "missing-effects": actions[0]!["effects"] = new JsonArray(); break;
+            case "missing-ship": actions[0]!["adapterParams"] = "MovementService movement"; break;
+            case "wrong-ship-type": actions[0]!["adapterParams"] = "MatchWorld ship, MovementService movement"; break;
+            case "duplicate-ship": actions[0]!["adapterParams"] = "MatchShip ship, MatchWorld ship"; break;
             default: throw new ArgumentOutOfRangeException(nameof(mutation));
         }
         var dir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));

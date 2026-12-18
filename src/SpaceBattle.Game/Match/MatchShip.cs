@@ -58,20 +58,19 @@ internal sealed class MatchShip
         public Cell Velocity { get; } = velocity;
     }
 
-    public bool TryMove(Cell velocity)
+    public void Move(Cell velocity)
     {
-        if (!SpendFuel()) return false;
+        SpendFuel();
         new LinearMoveCommand(new LinearTarget(this, velocity)).Execute();
-        return true;
     }
 
     public void RegisterKill() => Kills++;
 
-    public bool SpendFuel()
+    public void SpendFuel()
     {
-        if (!_rules.HasFuelForMove(Fuel)) return false;
+        // Допуск проверяется до контактов. Здесь защищаем инвариант при ошибке вызывающего кода.
+        ArgumentOutOfRangeException.ThrowIfLessThan(Fuel, _rules.FuelPerMove);
         Fuel -= _rules.FuelPerMove;
-        return true;
     }
     public bool Fire()
     {

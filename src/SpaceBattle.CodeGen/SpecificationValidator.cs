@@ -46,29 +46,33 @@ internal static class SpecificationValidator
                 throw new InvalidDataException("Действие, роль и метод должны быть идентификаторами.");
             if (string.IsNullOrWhiteSpace(adapterParams))
                 throw new InvalidDataException($"У действия '{action}' не заданы параметры адаптера.");
-            var parameters = ParameterNames(adapterParams!);
-            if (!adapterParams!.Split(',').Any(part => part.Trim() == "MatchShip ship"))
-                throw new InvalidDataException($"У действия '{action}' параметры адаптера должны включать MatchShip ship.");
+            var parameters = ReadAdapterParameters(adapterParams, action!);
             if (!names.Add(action!))
                 throw new InvalidDataException($"Действие '{action}' указано дважды.");
-            var effects = EffectValidator.Read(entry, action!, parameters);
-            result.Add(new ActionSpec(action!, code, role!, method!, adapterParams!, string.Join(", ", parameters), effects));
+            var effects = EffectValidator.Read(entry, action!, parameters.Select(parameter => parameter.Name).ToArray());
+            result.Add(new ActionSpec(action!, code, role!, method!, adapterParams, parameters, effects));
         }
         return result;
     }
 
-    private static IReadOnlyList<string> ParameterNames(string adapterParams)
+    private static IReadOnlyList<AdapterParameter> ReadAdapterParameters(string adapterParams, string action)
     {
-        var names = new List<string>();
+        var parameters = new List<AdapterParameter>();
+        var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var part in adapterParams.Split(','))
         {
-            var tokens = part.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var tokens = part.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
             if (tokens.Length != 2 || !IsIdentifier(tokens[0]) || !IsIdentifier(tokens[1]))
                 throw new InvalidDataException("Некорректные параметры адаптера.");
-            if (names.Contains(tokens[^1], StringComparer.Ordinal))
+            if (!names.Add(tokens[1]))
                 throw new InvalidDataException("Параметр адаптера указан дважды.");
-            names.Add(tokens[^1]);
+            parameters.Add(new AdapterParameter(tokens[0], tokens[1]));
         }
-        return names;
+        var ship = AdapterParameter.ShipArgument;
+        if (!parameters.Contains(ship))
+        {
+            throw new InvalidDataException($"У действия '{action}' параметры адаптера должны включать {ship.Type} {ship.Name}.");
+        }
+        return parameters;
     }
 }

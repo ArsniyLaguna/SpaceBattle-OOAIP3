@@ -8,6 +8,8 @@ internal interface IProjectileContacts
 /// <summary>Проверяет траекторию и изменяет положение корабля.</summary>
 internal sealed class MovementService(MatchWorld world, IDamageService damageService, IProjectileContacts projectiles)
 {
+    private readonly record struct Contact(double? Fraction, Action Apply);
+
     public void Move(MatchShip ship)
     {
         var start = ship.Position;
@@ -15,28 +17,49 @@ internal sealed class MovementService(MatchWorld world, IDamageService damageSer
         var next = start.Add(velocity);
         if (next == start) { ship.Reject("no-displacement"); return; }
         if (!world.Rules.HasFuelForMove(ship.Fuel)) { ship.Reject("no-fuel"); return; }
-        var boundaryHit = world.Map.Outside(next) ? world.Map.BoundaryFraction(start, next) : null;
-        var obstacleHit = world.Map.FirstObstacle(start, next, world.Rules.ShipRadius);
-        var impact = world.Ships.Where(other => other != ship)
-            .Select(other => (Ship: other, Hit: Geometry.HitFraction(start, next, other.Position, 2 * world.Rules.ShipRadius, allowSeparation: true)))
-            .Where(x => x.Hit.HasValue).OrderBy(x => x.Hit).FirstOrDefault();
-        if (boundaryHit.HasValue && (!impact.Hit.HasValue || boundaryHit <= impact.Hit) &&
-            (!obstacleHit.HasValue || boundaryHit <= obstacleHit)) { ship.Reject("wall"); return; }
-        var hitsObstacle = obstacleHit.HasValue && (!impact.Hit.HasValue || obstacleHit <= impact.Hit);
-        if (!hitsObstacle && impact.Hit.HasValue && impact.Ship.Team == ship.Team) { ship.Reject("ally"); return; }
-        if (!projectiles.SurvivesCrossing(ship, next, hitsObstacle ? obstacleHit : impact.Hit)) return;
-        if (hitsObstacle)
-        {
-            if (ship.SpendFuel()) damageService.Apply(ship, world.Rules.MaxHull, null);
-            return;
-        }
-        if (impact.Hit.HasValue) { Collide(ship, impact.Ship); return; }
-        if (!ship.TryMove(velocity)) return;
+
+        var contact = FirstContact(ship, next, velocity);
+        if (projectiles.SurvivesCrossing(ship, next, contact.Fraction)) contact.Apply();
+    }
+
+    private Contact FirstContact(MatchShip ship, Cell end, Cell velocity)
+    {
+        var start = ship.Position;
+        var radius = world.Rules.ShipRadius;
+        var wall = world.Map.Outside(end) ? world.Map.BoundaryFraction(start, end) : null;
+        var obstacle = world.Map.FirstObstacle(start, end, radius);
+        var nearest = world.Ships.Where(other => other != ship)
+            .Select(other => (Ship: other, Hit: Geometry.HitFraction(start, end, other.Position,
+                2 * radius, allowSeparation: true)))
+            .Where(other => other.Hit.HasValue).OrderBy(other => other.Hit).FirstOrDefault();
+
+        // При равенстве расстояний остаётся первый контакт. До выбора мир не меняется.
+        Contact[] contacts =
+        [
+            new(wall, () => ship.Reject("wall")),
+            new(obstacle, () => HitObstacle(ship)),
+            new(nearest.Hit, () => Collide(ship, nearest.Ship))
+        ];
+        return contacts.Where(c => c.Fraction.HasValue)
+            .DefaultIfEmpty(new(null, () => Advance(ship, velocity))).MinBy(c => c.Fraction);
+    }
+
+    private void Advance(MatchShip ship, Cell velocity)
+    {
+        ship.Move(velocity);
         world.Log("move", ship);
     }
+
+    private void HitObstacle(MatchShip ship)
+    {
+        ship.SpendFuel();
+        damageService.Apply(ship, world.Rules.MaxHull, null);
+    }
+
     private void Collide(MatchShip ship, MatchShip other)
     {
-        if (!ship.SpendFuel()) return;
+        if (other.Team == ship.Team) { ship.Reject("ally"); return; }
+        ship.SpendFuel();
         var damage = world.Rules.CollisionDamage ?? world.Rules.MaxHull;
         damageService.Apply(ship, damage, other);
         damageService.Apply(other, damage, ship);

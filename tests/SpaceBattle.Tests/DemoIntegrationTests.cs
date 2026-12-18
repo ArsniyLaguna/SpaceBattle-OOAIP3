@@ -29,7 +29,7 @@ public sealed class DemoIntegrationTests
             Assert.Equal(result.Players.Where(p => p.Team == 1).Sum(p => p.Deaths) * settings.Match.ScorePerDeath, result.ScoreA);
             Assert.Equal(result.Players.Where(p => p.Team == 0).Sum(p => p.Deaths) * settings.Match.ScorePerDeath, result.ScoreB);
         }
-        finally { if (File.Exists(temp)) File.Delete(temp); }
+        finally { File.Delete(temp); }
     }
 
     [Theory]
