@@ -33,7 +33,7 @@ public sealed partial class ServerTests
         if (damagedSlot)
         {
             foreach (var (_, id) in games)
-                File.WriteAllText(Path.Combine(path, "matches", $"{id}.0.json"), "{");
+                File.WriteAllText(CommittedSlot(Path.Combine(path, "matches"), id), "{");
         }
 
         await using var standby = Make(800, path: path);
