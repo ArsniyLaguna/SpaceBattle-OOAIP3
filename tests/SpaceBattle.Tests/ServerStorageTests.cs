@@ -39,10 +39,12 @@ public sealed partial class ServerTests
         Assert.Equal("{}", File.ReadAllText(file));
     }
 
-    [Fact]
-    public void EvictionKeepsRatingAndProtectsUnremovedFiles()
+    [Theory]
+    [InlineData(5)]
+    [InlineData(2)]
+    public void EvictionKeepsRatingAndProtectsUnremovedFiles(int recentResults)
     {
-        var users = new JsonUsers(_dir.FullName);
+        var users = new JsonUsers(_dir.FullName, recentResults);
         var key = new string('A', 64);
         var a = users.Register(key, 1000);
         var b = users.Register(new string('B', 64), 1000);
@@ -53,21 +55,53 @@ public sealed partial class ServerTests
             users.Complete(id, result, Rating.Changes(result, 15));
             if (id != ids[0]) users.Cleaned(id);
         }
-        users = new JsonUsers(_dir.FullName);
-        Assert.Equal(ids.Skip(2), ids.Where(id => users.Result(id) != null));
+        users = new JsonUsers(_dir.FullName, recentResults);
+        Assert.Equal(ids.TakeLast(recentResults), ids.Where(id => users.Result(id) != null));
         Assert.True(users.Closed(ids[0]));
         users.Complete(ids[0], result, Rating.Changes(result, 15));
         Assert.Equal(1105, users.Find(key)!.Rating);
     }
 
     [Fact]
-    public async Task UnreadableSlotDoesNotHideTheOtherSnapshot()
+    public async Task RecoveryReservesPlayersUntilTick55IsReadable()
+    {
+        string token;
+        Guid id;
+        var store = new JsonCheckpoints(_dir.FullName);
+        await using (var primary = Make())
+        {
+            token = await primary.Register();
+            id = await Start(primary, (await primary.Connect(token))!);
+        }
+        var original = store.Candidates(id).First();
+        foreach (var tick in new[] {54, 55})
+            store.Save(original with { State = original.State with { Elapsed = tick } });
+        var slot = Path.Combine(_dir.FullName, "matches", $"{id}.1.json");
+        File.Move(slot, slot + ".offline");
+        Directory.CreateDirectory(slot);
+        await using var standby = Make();
+        await standby.Restore();
+        var user = (await standby.Connect(token))!;
+        Assert.Equal(id, (await Info(standby, user)).Game);
+        Assert.IsType<Failure>(await standby.Send(user, new("create", Size: 2)));
+        var other = await New(standby);
+        Assert.IsNotType<Failure>(await standby.Send(other, new("create", Size: 2)));
+        Directory.Delete(slot);
+        File.Move(slot + ".offline", slot);
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+        while (await standby.Send(user, new("state")) is Failure)
+            await Task.Delay(20, limit.Token);
+        Assert.Equal(55, (await State(standby, user)).State.Elapsed);
+    }
+
+    [Fact]
+    public async Task UnreadableSlotPreventsSelectingAnOlderSnapshot()
     {
         Guid id;
         await using (var server = Make()) id = await Start(server, await New(server));
         var folder = Path.Combine(_dir.FullName, "matches");
         Directory.CreateDirectory(Path.Combine(folder, $"{id}.1.json"));
-        Assert.Equal(id, Assert.Single(new JsonCheckpoints(_dir.FullName).Candidates(id)).Id);
+        Assert.ThrowsAny<UnauthorizedAccessException>(() => new JsonCheckpoints(_dir.FullName).Candidates(id).ToArray());
     }
 
     [Fact]

@@ -18,7 +18,11 @@ internal sealed class GameManager(CommandProcessor main, IUserRepository users, 
     {
         CheckAvailable(game.Id, game.Players);
         var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        try { Attach(new GameSession(game, store, options.QueueCapacity), started); }
+        try
+        {
+            var session = new GameSession(game, store, options.QueueCapacity);
+            Attach(session, () => StartNew(session, started));
+        }
         catch (Exception ex)
         {
             logger.LogError(ex, "Cannot create game {Game}", game.Id);
@@ -31,7 +35,8 @@ internal sealed class GameManager(CommandProcessor main, IUserRepository users, 
     internal void Resume(Checkpoint saved)
     {
         CheckAvailable(saved.Id, saved.State.Players.Select(p => p.Player));
-        Attach(new GameSession(saved, store, options.QueueCapacity));
+        var session = new GameSession(saved, store, options.QueueCapacity);
+        Attach(session, () => Run(session, session.Result == null ? ReconnectWindow : Ready));
     }
 
     private void CheckAvailable(Guid id, IEnumerable<string> players)
@@ -40,14 +45,14 @@ internal sealed class GameManager(CommandProcessor main, IUserRepository users, 
             throw new InvalidOperationException("Conflicting session");
     }
 
-    private void Attach(GameSession game, TaskCompletionSource<bool>? started = null)
+    private void Attach(GameSession game, Func<Task> run)
     {
         foreach (var player in game.Players)
         {
             _aborted.Remove(player);
             _playing.Add(player, game);
         }
-        _loops.Add(game.Id, Task.Run(() => Run(game, started)));
+        _loops.Add(game.Id, Task.Run(run));
         logger.LogInformation("Game {Game} started at tick {Tick}", game.Id, game.Elapsed);
     }
 
@@ -63,26 +68,41 @@ internal sealed class GameManager(CommandProcessor main, IUserRepository users, 
         await Task.Delay(TimeSpan.FromSeconds(options.ReconnectSeconds), _stop.Token);
     }
 
-    private async Task Play(GameSession game, TaskCompletionSource<bool>? started)
+    private static Task Ready() => Task.CompletedTask;
+
+    private async Task StartNew(GameSession game, TaskCompletionSource<bool> started)
     {
         try
         {
-            if (started != null)
+            await Run(game, async () =>
             {
                 await game.Initialize();
                 started.TrySetResult(true);
-            }
-            else if (game.Result == null) await ReconnectWindow();
-            using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(options.TickMilliseconds));
-            while (game.Result == null && await timer.WaitForNextTickAsync(_stop.Token))
-                await game.Advance();
+            });
+        }
+        finally { started.TrySetResult(false); }
+    }
+
+    private async Task Play(GameSession game)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(options.TickMilliseconds));
+        while (game.Result == null && await timer.WaitForNextTickAsync(_stop.Token))
+            await game.Advance();
+    }
+
+    private async Task PrepareAndPlay(GameSession game, Func<Task> prepare)
+    {
+        try
+        {
+            await prepare();
+            await Play(game);
         }
         finally { await game.Stop(); }
     }
 
-    private async Task Run(GameSession game, TaskCompletionSource<bool>? started)
+    private async Task Run(GameSession game, Func<Task> prepare)
     {
-        try { await Play(game, started); }
+        try { await PrepareAndPlay(game, prepare); }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested) { return; }
         catch (Exception ex)
         {
@@ -90,7 +110,6 @@ internal sealed class GameManager(CommandProcessor main, IUserRepository users, 
             try { users.Abort(game.Id); }
             catch (Exception error) { logger.LogError(error, "Cannot record abort {Game}", game.Id); }
             await Release(game, player => _aborted[player] = game.Id);
-            started?.TrySetResult(false);
             return;
         }
 

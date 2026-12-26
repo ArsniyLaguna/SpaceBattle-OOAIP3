@@ -72,14 +72,14 @@ public sealed partial class ServerTests
             valid = await Start(server, (await server.Connect(b))!);
         }
         var dir = Path.Combine(_dir.FullName, "matches");
-        foreach (var i in new[]{0,1}) File.WriteAllText(Path.Combine(dir, $"{broken}.{i}.json"), "{");
+        foreach (var i in new[]{"0","1","latest"}) File.WriteAllText(Path.Combine(dir, $"{broken}.{i}.json"), "{");
         await using var restored = Make();
         await restored.Restore();
         var first = (await restored.Connect(a))!;
         Assert.Null((await Info(restored, first)).Game);
         Assert.IsNotType<Failure>(await restored.Send(first, new("create", Size: 2)));
         Assert.Equal(valid, (await State(restored, (await restored.Connect(b))!)).Game);
-        Assert.Equal(2, Directory.GetFiles(Path.Combine(dir, "damaged")).Length);
+        Assert.Equal(3, Directory.GetFiles(Path.Combine(dir, "damaged")).Length);
     }
 
     [Fact]

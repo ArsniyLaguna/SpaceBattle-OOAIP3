@@ -3,7 +3,7 @@ using static SpaceBattle.Server.CommandRouter;
 namespace SpaceBattle.Server;
 
 internal sealed class ServerCommands(Rooms rooms, GameManager games, IUserRepository users,
-    IReadOnlyDictionary<int, Settings> settings)
+    IReadOnlyDictionary<int, Settings> settings, GameRecovery recovery)
 {
     internal CommandRouter CreateRouter()
     {
@@ -23,13 +23,13 @@ internal sealed class ServerCommands(Rooms rooms, GameManager games, IUserReposi
     }
 
     private Func<Connection, Request, Task<object>> Free(Func<string, Request, Task<object>> handler) =>
-        (link, request) => rooms.Contains(link.Player) || games.Current(link.Player) != null
+        (link, request) => recovery.Reserved(link.Player) || rooms.Contains(link.Player) || games.Current(link.Player) != null
             ? Reply(new Failure("already-participating")) : handler(link.Player, request);
 
     private PlayerInfo Info(Connection link)
     {
         var profile = users.Find(link.TokenHash)!;
-        return new(profile, rooms.Current(link.Player), games.Current(link.Player)?.Id,
+        return new(profile, rooms.Current(link.Player), games.Current(link.Player)?.Id ?? recovery.Pending(link.Player),
             profile.LastGame is Guid last ? users.Result(last) : null, games.Aborted(link.Player));
     }
 }
