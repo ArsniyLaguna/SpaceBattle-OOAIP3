@@ -1,3 +1,4 @@
+using System.Text.Json;
 using SpaceBattle.Configuration;
 using SpaceBattle.Server;
 
@@ -24,7 +25,7 @@ namespace SpaceBattle.Server
             var lease = await StorageLease.Acquire(options.DataDirectory,
                 builder.Configuration.GetValue<int>("standbyRetryMs"), CancellationToken.None);
             builder.Services.AddSingleton(_ => lease);
-            builder.Services.AddSingleton(new Settings(rules, map.Obstacles));
+            builder.Services.AddSingleton(new Settings(rules, map.Obstacles, map.Id));
             builder.Services.AddSingleton<IUserRepository>(_ => new JsonUsers(options.DataDirectory, options.RecentResults));
             builder.Services.AddSingleton<ICheckpoints>(_ => new JsonCheckpoints(options.DataDirectory));
             builder.Services.AddSingleton<MatchServer>();
@@ -41,11 +42,31 @@ namespace SpaceBattle.Server
             app.MapPost("/register", async (HttpContext http) =>
             {
                 http.Response.Headers.CacheControl = "no-store";
-                try { return Results.Ok(new { token = await server.Register() }); }
+                string? name;
+                try { name = await RegisterName(http); }
+                catch (Exception ex) when (ex is JsonException or InvalidDataException)
+                {
+                    return Results.BadRequest(new Failure("invalid-name"));
+                }
+                try { return Results.Ok(new { token = await server.Register(name) }); }
+                catch (ArgumentException) { return Results.BadRequest(new Failure("invalid-name")); }
                 catch (QueueUnavailableException) { return Results.StatusCode(503); }
             });
             app.MapGet("/play", (HttpContext http) => SocketApi.Handle(http, server, options, app.Lifetime.ApplicationStopping));
             return app;
+        }
+
+        // Имя необязательно: его можно передать в запросе или телом JSON при регистрации.
+        private static async Task<string?> RegisterName(HttpContext http)
+        {
+            if (http.Request.Query["name"] is { Count: > 0 } query) return query.ToString();
+            using var reader = new StreamReader(http.Request.Body);
+            var body = await reader.ReadToEndAsync();
+            if (string.IsNullOrWhiteSpace(body)) return null;
+            using var json = JsonDocument.Parse(body);
+            return json.RootElement.ValueKind == JsonValueKind.Object &&
+                json.RootElement.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String
+                    ? name.GetString() : throw new InvalidDataException("Invalid register request");
         }
     }
 }

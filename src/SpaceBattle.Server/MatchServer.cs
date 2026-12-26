@@ -32,19 +32,19 @@ public sealed class MatchServer : IAsyncDisposable
         return _restored = true;
     });
 
-    public Task<string> Register() => _main.Submit(() =>
+    public Task<string> Register(string? name = null) => _main.Submit(() =>
     {
         _registrations.RemoveWhere(task => task.IsCompleted);
         if (_registrations.Count >= _capacity) throw new QueueUnavailableException();
-        var write = RegisterOne();
+        var write = RegisterOne(name);
         _registrations.Add(write);
         return write;
     }).Unwrap();
 
-    private async Task<string> RegisterOne()
+    private async Task<string> RegisterOne(string? name)
     {
         await _register.WaitAsync();
-        try { return await Task.Run(_connections.Register); }
+        try { return await Task.Run(() => _connections.Register(name)); }
         finally { _register.Release(); }
     }
 

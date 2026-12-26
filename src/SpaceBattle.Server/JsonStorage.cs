@@ -55,8 +55,15 @@ public sealed class JsonUsers(string directory, int recentResults = ServerOption
         }
     }
 
-    private static Profile RetainedProfile(Profile profile, IReadOnlyDictionary<Guid, MatchResult> results) =>
-        profile.LastGame is Guid last && !results.ContainsKey(last) ? profile with { LastGame = null } : profile;
+    private static Profile RetainedProfile(Profile profile, IReadOnlyDictionary<Guid, MatchResult> results)
+    {
+        var named = Normalized(profile);
+        return named.LastGame is Guid last && !results.ContainsKey(last) ? named with { LastGame = null } : named;
+    }
+
+    // Старые профили не содержат имени. Оно выводится из идентификатора, чтобы ничего не выдумывать.
+    private static Profile Normalized(Profile profile) =>
+        string.IsNullOrEmpty(profile.Name) ? profile with { Name = DisplayName.Default(profile.Id) } : profile;
 
     private static void Validate(Data data)
     {
@@ -64,7 +71,8 @@ public sealed class JsonUsers(string directory, int recentResults = ServerOption
         var ids = new HashSet<string>();
         foreach (var (hash, profile) in data.Users)
             if (hash.Length != 64 || !hash.All(Uri.IsHexDigit) || profile == null || profile.Rating < 0 ||
-                !Guid.TryParseExact(profile.Id, "N", out _) || !ids.Add(profile.Id))
+                !Guid.TryParseExact(profile.Id, "N", out _) || !ids.Add(profile.Id) ||
+                (profile.Name is { Length: > 0 } name && !DisplayName.IsValid(name)))
                 throw new InvalidDataException("Invalid user profile");
         foreach (var (id, result) in data.Results)
             if (id == Guid.Empty || result?.Players == null || result.ScoreA < 0 || result.ScoreB < 0 ||
@@ -76,13 +84,26 @@ public sealed class JsonUsers(string directory, int recentResults = ServerOption
     public bool ContainsPlayer(string id) => _data.Users.Values.Any(p => p.Id == id);
     public MatchResult? Result(Guid game) => _data.Results.GetValueOrDefault(game);
 
-    public Profile Register(string tokenHash, int initialRating)
+    public Profile Register(string tokenHash, int initialRating, string? name = null)
     {
         lock (_writer)
         {
-            var profile = new Profile(Guid.NewGuid().ToString("N"), initialRating);
+            var id = Guid.NewGuid().ToString("N");
+            var profile = new Profile(id, initialRating, Name: DisplayName.For(id, name));
             Commit(_data with { Users = new(_data.Users) { { tokenHash, profile } } });
             return profile;
+        }
+    }
+
+    public Profile? Rename(string tokenHash, string name)
+    {
+        lock (_writer)
+        {
+            var current = _data.Users.GetValueOrDefault(tokenHash);
+            if (current is null) return null;
+            var renamed = Normalized(current) with { Name = DisplayName.For(current.Id, name) };
+            Commit(_data with { Users = new(_data.Users) { [tokenHash] = renamed } });
+            return renamed;
         }
     }
 

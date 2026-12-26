@@ -4,3 +4,4 @@ TestResults/
 .DS_Store
 match-result.json
 server-data/
+.empryo/

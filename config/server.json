@@ -7,5 +7,6 @@
   "reconnectSeconds": 15,
   "idleSeconds": 60,
   "messageBytes": 4096,
-  "recentResults": 5
+  "recentResults": 5,
+  "mapId": "standard"
 }

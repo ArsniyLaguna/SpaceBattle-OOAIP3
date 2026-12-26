@@ -45,6 +45,8 @@ public sealed record MatchRules
     public required double TeamAInitialHeadingDegrees { get; init; }
     public required double TeamBInitialHeadingDegrees { get; init; }
 
+    /// <summary>Верфь выставляет четыре направления. Торпеда летит по стволу, поэтому выстрел требует осевого курса.</summary>
+    public bool IsAxisAligned(double heading) => Math.Abs(heading % 90) < Cell.Resolution;
     public bool HasFuelForMove(int fuel) => fuel >= FuelPerMove;
     public bool HasAmmoForShot(int ammo) => ammo >= AmmoPerShot;
     public static bool CourierAvailable(int? deliveryAt, int readyAt, int now) =>
