@@ -26,7 +26,11 @@ public sealed class CodegenBoostTests
             foreach (var name in new[] { "map.json", "match.json" })
                 File.Copy(Path.Combine(assets, "config", name), Path.Combine(config.FullName, name));
 
-            var spec = JsonNode.Parse(File.ReadAllText(Path.Combine(assets, "codegen", "actions.json")))!;
+            // Сборка с другим типом входного объекта обнаруживает зависимость генератора от MatchShip.
+            foreach (var file in Directory.EnumerateFiles(Path.Combine(workspace.FullName, "src"), "*.cs", SearchOption.AllDirectories))
+                File.WriteAllText(file, File.ReadAllText(file).Replace("MatchShip", "TestVehicle"));
+            var spec = JsonNode.Parse(File.ReadAllText(Path.Combine(assets, "codegen", "actions.json"))
+                .Replace("MatchShip", "TestVehicle"))!;
             var actions = spec["actions"]!.AsArray();
             var boost = actions.Single(action => action!["name"]!.GetValue<string>() == "Move")!.DeepClone();
             boost["name"] = "Boost";

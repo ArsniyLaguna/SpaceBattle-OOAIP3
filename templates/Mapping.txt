@@ -16,12 +16,12 @@ internal static class ActionCommands
         {{Dependencies}}
     }
 
-    public static ICommand Create(Ioc ioc, MatchShip ship, PlayerAction action)
-        => ioc.Resolve<ICommand>($"command.{action}", ship);
+    public static ICommand Create(Ioc ioc, {{InputType}} target, PlayerAction action)
+        => ioc.Resolve<ICommand>($"command.{action}", target);
 
-    private static MatchShip ShipArgument(object?[] args)
+    private static {{InputType}} InputArgument(object?[] args)
     {
-        if (args.Length != 1) throw new ArgumentException("Фабрика команды ожидает один корабль.", nameof(args));
-        return Scope.Argument<MatchShip>(args, 0);
+        if (args.Length != 1) throw new ArgumentException("Фабрика команды ожидает один аргумент.", nameof(args));
+        return Scope.Argument<{{InputType}}>(args, 0);
     }
 }

@@ -54,7 +54,7 @@ public sealed class CodegenExpansionTests
             File.Copy(Path.Combine(Path.GetDirectoryName(Specification)!, "rules.json"), Path.Combine(dir, "rules.json"));
             File.WriteAllText(spec, root.ToJsonString());
             var result = new CodeGenerator().Generate(Templates, spec);
-            Assert.Contains("MoveRegistration.Create(scope.Resolve<MovementService>(nameof(MovementService)), ShipArgument(args))", result["ActionCommands.g.cs"]);
+            Assert.Contains("MoveRegistration.Create(scope.Resolve<MovementService>(nameof(MovementService)), InputArgument(args))", result["ActionCommands.g.cs"]);
         }
         finally { Directory.Delete(dir, true); }
     }

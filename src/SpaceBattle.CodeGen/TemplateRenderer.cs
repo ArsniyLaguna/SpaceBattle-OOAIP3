@@ -35,7 +35,7 @@ internal static class TemplateRenderer
         {
             var arguments = action.Parameters.Select(parameter =>
             {
-                if (parameter == AdapterParameter.ShipArgument) return "ShipArgument(args)";
+                if (parameter == action.Argument) return "InputArgument(args)";
                 var type = parameter.Type;
                 var resolve = $"scope.Resolve<{type}>(nameof({type}))";
                 services.Add(resolve);
@@ -44,6 +44,7 @@ internal static class TemplateRenderer
             return $"root.RegisterFactory<ICommand>(\"command.{action.Action}\", (scope, args) => {action.Action}Registration.Create({string.Join(", ", arguments)}));";
         }));
         var mappingContent = mappingTemplate
+            .Replace("{{InputType}}", actions[0].Argument.Type, StringComparison.Ordinal)
             .Replace("{{Registrations}}", registrations, StringComparison.Ordinal)
             .Replace("{{Dependencies}}", string.Join("\n        ", services.Select(service => $"_ = {service};")), StringComparison.Ordinal);
         EnsureNoPlaceholders(mappingContent, "Mapping");
