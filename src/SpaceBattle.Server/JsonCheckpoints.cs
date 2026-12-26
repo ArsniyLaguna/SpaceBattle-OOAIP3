@@ -97,8 +97,16 @@ public sealed class JsonCheckpoints : ICheckpoints
             try { commit = JsonSerializer.Deserialize<Commit>(File.ReadAllBytes(manifestPath)); }
             catch (JsonException) { yield break; }
             if (commit is not { Version: 1, Slot: >= 0 and <= 1, Digest: not null }) yield break;
+            var unavailable = false;
             foreach (var path in new[] { Slot(id, commit.Slot), Replica(id) })
-                if (Read(id, path, null, commit.Digest) is { } saved) { yield return saved; yield break; }
+            {
+                Checkpoint? copy;
+                try { copy = Read(id, path, null, commit.Digest); }
+                catch (Exception ex) when (IsUnavailable(ex)) { unavailable = true; continue; }
+                if (copy is { } saved) { yield return saved; yield break; }
+            }
+            // Временно недоступная копия не доказывает повреждение: матч ждёт повторного чтения.
+            if (unavailable) throw new IOException("Committed checkpoint is temporarily unreadable");
             yield break;
         }
         var valid = new List<Checkpoint>(3);
@@ -131,6 +139,8 @@ public sealed class JsonCheckpoints : ICheckpoints
         }
         return copies.OrderByDescending(c => c.Elapsed).FirstOrDefault();
     }
+
+    private static bool IsUnavailable(Exception ex) => ex is IOException or UnauthorizedAccessException or NotSupportedException;
 
     private static bool Exists(string path)
     {

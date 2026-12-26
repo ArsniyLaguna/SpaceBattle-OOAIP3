@@ -14,7 +14,7 @@ internal sealed class ResultPublisher(IUserRepository users, int ratingStep, ILo
                 users.Complete(id, result, changes);
                 return;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (StorageError.IsTransient(ex))
             {
                 logger.LogWarning(ex, "Result {Game} pending, retry in {Delay}", id, delay);
                 await Task.Delay(delay, stopping);

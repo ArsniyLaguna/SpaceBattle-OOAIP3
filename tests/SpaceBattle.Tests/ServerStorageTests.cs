@@ -95,7 +95,7 @@ public sealed partial class ServerTests
     }
 
     [Fact]
-    public async Task UnreadableSlotPreventsSelectingAnOlderSnapshot()
+    public async Task UnreadableSlotUsesCommittedReplicaWithoutRollback()
     {
         Guid id;
         await using (var server = Make()) id = await Start(server, await New(server));
@@ -103,7 +103,50 @@ public sealed partial class ServerTests
         var slot = CommittedSlot(folder, id);
         File.Delete(slot);
         Directory.CreateDirectory(slot);
-        Assert.ThrowsAny<UnauthorizedAccessException>(() => new JsonCheckpoints(_dir.FullName).Candidates(id).ToArray());
+        // Копия совпадает с отметкой commit, поэтому восстановление не откатывается назад.
+        Assert.Equal(0, Assert.Single(new JsonCheckpoints(_dir.FullName).Candidates(id)).State.Elapsed);
+    }
+
+    [Fact]
+    public async Task UnreadableCommittedCopiesWaitInsteadOfQuarantining()
+    {
+        string token, other;
+        Guid id, healthy;
+        await using (var server = Make())
+        {
+            token = await server.Register();
+            id = await Start(server, (await server.Connect(token))!);
+            other = await server.Register();
+            healthy = await Start(server, (await server.Connect(other))!);
+        }
+        var folder = Path.Combine(_dir.FullName, "matches");
+        var slot = CommittedSlot(folder, id);
+        var replica = Path.Combine(folder, $"{id}.latest.json");
+        File.Move(slot, slot + ".offline");
+        Directory.CreateDirectory(slot);
+        File.Move(replica, replica + ".offline");
+        await using var standby = Make();
+        await standby.Restore();
+        var user = (await standby.Connect(token))!;
+        Assert.Equal(id, (await Info(standby, user)).Game);
+        Assert.Null((await Info(standby, user)).AbortedGame);
+        Assert.Equal(healthy, (await Info(standby, (await standby.Connect(other))!)).Game);
+        Assert.False(Directory.Exists(Path.Combine(folder, "damaged")));
+        Directory.Delete(slot);
+        File.Move(slot + ".offline", slot);
+        File.Move(replica + ".offline", replica);
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+        while (await standby.Send(user, new("state")) is Failure) await Task.Delay(20, limit.Token);
+        Assert.Equal(0, (await State(standby, user)).State.Elapsed);
+    }
+
+    [Fact]
+    public async Task ConfiguredRecentResultsOutsideLimitAreRejected()
+    {
+        var path = _dir.FullName;
+        Assert.Throws<InvalidDataException>(() => new MatchServer(new JsonUsers(path), new JsonCheckpoints(path),
+            new(64, 60000, [2], 1000, 15, path, RecentResults: 0), new(Rules, []), NullLogger<MatchServer>.Instance));
+        await Task.CompletedTask;
     }
 
     [Fact]

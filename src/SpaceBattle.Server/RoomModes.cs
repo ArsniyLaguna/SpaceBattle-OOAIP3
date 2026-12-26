@@ -6,7 +6,7 @@ internal static class RoomModes
     {
         if (options.QueueCapacity <= 0 || options.TickMilliseconds <= 0 || options.InitialRating < 0 ||
             options.ReconnectSeconds is < 0 or > 300 || options.RatingStep < 0 || options.IdleSeconds is <= 0 or > 86400 ||
-            options.MessageBytes is < 128 or > 1048576 || options.TeamSizes is not { Length: > 0 })
+            options.MessageBytes is < 128 or > 1048576 || options.RecentResults is < 1 or > 100 || options.TeamSizes is not { Length: > 0 })
             throw new InvalidDataException("Invalid server configuration");
 
         var modes = new Dictionary<int, Settings>();

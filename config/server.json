@@ -6,5 +6,6 @@
   "dataDirectory": "server-data",
   "reconnectSeconds": 15,
   "idleSeconds": 60,
-  "messageBytes": 4096
+  "messageBytes": 4096,
+  "recentResults": 5
 }

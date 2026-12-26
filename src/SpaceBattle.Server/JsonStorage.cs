@@ -16,6 +16,11 @@ internal static class AtomicJson
     }
 }
 
+internal static class StorageError
+{
+    internal static bool IsTransient(Exception error) => error is IOException or UnauthorizedAccessException;
+}
+
 // Записи последовательны. Читатели видят только полностью сохранённую версию.
 public sealed class JsonUsers(string directory, int recentResults = ServerOptions.DefaultRecentResults) : IUserRepository
 {
