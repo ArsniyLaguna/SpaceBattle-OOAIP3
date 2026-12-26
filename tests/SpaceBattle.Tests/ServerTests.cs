@@ -11,6 +11,13 @@ namespace SpaceBattle.Tests;
 
 public sealed partial class ServerTests : IDisposable
 {
+    private static string CommittedSlot(string folder, Guid id)
+    {
+        using var marker = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, $"{id}.commit.json")));
+        var slot = marker.RootElement.GetProperty("Slot").GetInt32();
+        return Path.Combine(folder, $"{id}.{slot}.json");
+    }
+
     private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory();
     private static string Config => Path.Combine(AppContext.BaseDirectory, "config");
     private static MatchRules Rules => GameSettings.Load(Path.Combine(Config, "match.json")).Match;
@@ -143,7 +150,7 @@ public sealed partial class ServerTests : IDisposable
             var actual = await State(recovered, (await recovered.Connect(token))!);
             Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(actual));
         }
-        File.WriteAllText(Path.Combine(target, "matches", $"{id}.{expected.State.Elapsed % 2}.json"), "{");
+        File.WriteAllText(CommittedSlot(Path.Combine(target, "matches"), id), "{");
         Assert.Equal(expected.State.Elapsed, new JsonCheckpoints(target).Candidates(id).First().State.Elapsed);
     }
 

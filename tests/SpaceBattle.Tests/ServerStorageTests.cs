@@ -76,7 +76,7 @@ public sealed partial class ServerTests
         var original = store.Candidates(id).First();
         foreach (var tick in new[] {54, 55})
             store.Save(original with { State = original.State with { Elapsed = tick } });
-        var slot = Path.Combine(_dir.FullName, "matches", $"{id}.1.json");
+        var slot = CommittedSlot(Path.Combine(_dir.FullName, "matches"), id);
         File.Move(slot, slot + ".offline");
         Directory.CreateDirectory(slot);
         await using var standby = Make();
@@ -100,7 +100,9 @@ public sealed partial class ServerTests
         Guid id;
         await using (var server = Make()) id = await Start(server, await New(server));
         var folder = Path.Combine(_dir.FullName, "matches");
-        Directory.CreateDirectory(Path.Combine(folder, $"{id}.1.json"));
+        var slot = CommittedSlot(folder, id);
+        File.Delete(slot);
+        Directory.CreateDirectory(slot);
         Assert.ThrowsAny<UnauthorizedAccessException>(() => new JsonCheckpoints(_dir.FullName).Candidates(id).ToArray());
     }
 

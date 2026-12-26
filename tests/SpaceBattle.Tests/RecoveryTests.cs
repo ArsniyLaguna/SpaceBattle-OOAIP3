@@ -79,7 +79,7 @@ public sealed partial class ServerTests
         Assert.Null((await Info(restored, first)).Game);
         Assert.IsNotType<Failure>(await restored.Send(first, new("create", Size: 2)));
         Assert.Equal(valid, (await State(restored, (await restored.Connect(b))!)).Game);
-        Assert.Equal(3, Directory.GetFiles(Path.Combine(dir, "damaged")).Length);
+        Assert.Equal(4, Directory.GetFiles(Path.Combine(dir, "damaged")).Length);
     }
 
     [Fact]
@@ -151,9 +151,46 @@ public sealed partial class ServerTests
         Assert.Equal(1, saved.State.Elapsed);
         Assert.Equal(48, saved.State.Players.Single(p => p.Player == "a").Fuel);
         store.Save(saved);
-        using var envelope = JsonDocument.Parse(File.ReadAllText(path));
+        using var envelope = JsonDocument.Parse(File.ReadAllText(Path.Combine(_dir.FullName, "matches", $"{id}.latest.json")));
         Assert.Equal(2, envelope.RootElement.GetProperty("Version").GetInt32());
         using var current = JsonDocument.Parse(envelope.RootElement.GetProperty("Payload").GetBytesFromBase64());
         Assert.False(current.RootElement.TryGetProperty("Ticks", out _));
+    }
+
+    [Fact]
+    public void FailedReplicaWriteCannotRecoverAnUnacknowledgedSameTickOrder()
+    {
+        var store = new JsonCheckpoints(_dir.FullName);
+        var id = Guid.NewGuid();
+        var rules = Rules with { TeamSize = 1 };
+        var match = new BattleMatch(["a"], ["b"], rules, MeteorSequence.Create(rules, 7));
+        var confirmed = new Checkpoint(id, 7, match.Capture(), [], []);
+        store.Save(confirmed);
+
+        var replica = Path.Combine(_dir.FullName, "matches", $"{id}.latest.json");
+        File.Delete(replica);
+        Directory.CreateDirectory(replica); // Atomic replacement of the second copy now fails.
+        var refused = confirmed with { Pending = [new Intent("a", PlayerAction.Fire)] };
+        Assert.ThrowsAny<IOException>(() => store.Save(refused));
+
+        var recovered = Assert.Single(store.Candidates(id));
+        Assert.Empty(recovered.Pending!);
+    }
+
+    [Fact]
+    public void CommittedSnapshotSurvivesCorruptionOfEitherDataCopy()
+    {
+        var store = new JsonCheckpoints(_dir.FullName);
+        var id = Guid.NewGuid();
+        var rules = Rules with { TeamSize = 1 };
+        var match = new BattleMatch(["a"], ["b"], rules, MeteorSequence.Create(rules, 8));
+        var saved = new Checkpoint(id, 8, match.Capture(), [], []);
+        store.Save(saved);
+        var folder = Path.Combine(_dir.FullName, "matches");
+        var marker = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, $"{id}.commit.json")));
+        var slot = marker.RootElement.GetProperty("Slot").GetInt32();
+        marker.Dispose();
+        File.WriteAllText(Path.Combine(folder, $"{id}.{slot}.json"), "{");
+        Assert.Equal(saved.State.Elapsed, Assert.Single(store.Candidates(id)).State.Elapsed);
     }
 }
