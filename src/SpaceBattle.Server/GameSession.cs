@@ -83,7 +83,7 @@ internal sealed class GameSession
         if (request.Action is not {} action || !Enum.IsDefined(action)) return new Failure("invalid-action");
         if (_pending.Any(order => order.Player == link.Player)) return new Failure("limit");
         try { Commit([.. _pending, new(link.Player, action)]); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (StorageError.IsTransient(ex))
         {
             return new Failure("storage-unavailable");
         }

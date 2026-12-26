@@ -1,16 +1,18 @@
 using System.Text.Json.Serialization;
+using SpaceBattle.Configuration;
 
 namespace SpaceBattle.Server;
 
 public sealed record LobbyOptions(int[] TeamSizes);
 public sealed record ServerOptions(int QueueCapacity, int TickMilliseconds, int[] TeamSizes,
-    int InitialRating, int RatingStep, string DataDirectory, int IdleSeconds = 60, int MessageBytes = 4096, int ReconnectSeconds = 0, int RecentResults = ServerOptions.DefaultRecentResults)
+    int InitialRating, int RatingStep, string DataDirectory, int IdleSeconds = 60, int MessageBytes = 4096, int ReconnectSeconds = 0, int RecentResults = ServerOptions.DefaultRecentResults,
+    string MapId = MapSettings.DefaultId)
 {
     public const int DefaultRecentResults = 5;
 }
 
-public sealed record Profile(string Id, int Rating, Guid? LastGame = null);
-public sealed record Settings(MatchRules Rules, IReadOnlyList<Cell> Obstacles);
+public sealed record Profile(string Id, int Rating, Guid? LastGame = null, string Name = "");
+public sealed record Settings(MatchRules Rules, IReadOnlyList<Cell> Obstacles, string MapId = MapSettings.DefaultId);
 public sealed record RoomInfo(Guid Id, int Count, Settings Settings);
 public sealed record Intent(string Player, PlayerAction Action);
 public sealed record Receipt(int Tick, PlayerAction Action, string? Refusal);
@@ -27,7 +29,7 @@ public sealed record Request(string Op, Guid? Room = null, int? Size = null,
 
 public interface IUserRepository
 {
-    Profile Register(string tokenHash, int initialRating);
+    Profile Register(string tokenHash, int initialRating, string? name = null);
     Profile? Find(string tokenHash);
     MatchResult? Result(Guid game);
     void Abort(Guid game);

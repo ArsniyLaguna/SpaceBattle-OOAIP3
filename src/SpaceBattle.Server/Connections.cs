@@ -17,10 +17,10 @@ internal sealed class Connections(IUserRepository users, int initialRating)
     private readonly Dictionary<string, Connection> _active = [];
     private static string Hash(string token) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 
-    internal string Register()
+    internal string Register(string? name = null)
     {
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-        users.Register(Hash(token), initialRating);
+        users.Register(Hash(token), initialRating, name);
         return token;
     }
 

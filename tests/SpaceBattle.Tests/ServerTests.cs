@@ -212,6 +212,10 @@ public sealed partial class ServerTests : IDisposable
         var response = await client.PostAsync(address + "/register", null, ct);
         var token = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct)).RootElement.GetProperty("token").GetString();
         Assert.DoesNotContain(token!, File.ReadAllText(Path.Combine(config, "users.json")));
+        using var named = await client.PostAsync(address + "/register", new StringContent("{\"name\":\"Пилот\"}", Encoding.UTF8, "application/json"), ct);
+        Assert.True(named.IsSuccessStatusCode);
+        using var rejected = await client.PostAsync(address + "/register", new StringContent("{\"name\":\"x\"}", Encoding.UTF8, "application/json"), ct);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, rejected.StatusCode);
         var uri = new Uri(address.Replace("http:", "ws:") + "/play");
         using var invalid = new ClientWebSocket();
         await Assert.ThrowsAsync<WebSocketException>(() => invalid.ConnectAsync(uri, ct));

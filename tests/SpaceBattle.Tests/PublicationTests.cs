@@ -21,7 +21,7 @@ public sealed partial class ServerTests
             }
             inner.Complete(id, result, changes);
         }
-        public Profile Register(string hash, int rating) => inner.Register(hash, rating);
+        public Profile Register(string hash, int rating, string? name = null) => inner.Register(hash, rating, name);
         public Profile? Find(string hash) => inner.Find(hash);
         public MatchResult? Result(Guid game) => inner.Result(game);
         public void Abort(Guid game) => inner.Abort(game);

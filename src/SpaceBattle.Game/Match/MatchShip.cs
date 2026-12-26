@@ -75,6 +75,7 @@ internal sealed class MatchShip
     public bool Fire()
     {
         if (!_rules.HasAmmoForShot(Ammo)) return Reject("no-ammo");
+        if (!_rules.IsAxisAligned(HeadingDegrees)) return Reject("heading");
         Ammo -= _rules.AmmoPerShot;
         return true;
     }
