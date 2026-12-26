@@ -25,6 +25,30 @@ public sealed class ScopeTests
     }
 
     [Fact]
+    public void InheritedFactoryUsesRequestingScopeAndArguments()
+    {
+        var root = new Scope();
+        root.Register("offset", 100);
+        root.RegisterFactory("sum", (scope, args) =>
+            scope.Resolve<int>("offset") + Scope.Argument<int>(args, 0));
+        root.Seal();
+        var first = new Scope(root);
+        var second = new Scope(root);
+        first.Register("offset", 1);
+        second.Register("offset", 2);
+        first.Seal();
+        second.Seal();
+
+        Assert.Equal(4, first.Resolve<int>("sum", 3));
+        Assert.Equal(5, second.Resolve<int>("sum", 3));
+        Assert.Equal(103, root.Resolve<int>("sum", 3));
+        Assert.Throws<ArgumentException>(() => first.Resolve<int>("sum", "bad"));
+        Assert.Throws<ArgumentException>(() => first.Resolve<int>("sum"));
+        Assert.Throws<InvalidOperationException>(() => first.Resolve<string>("sum", 3));
+        Assert.Throws<ArgumentException>(() => first.Resolve<int>("offset", 3));
+    }
+
+    [Fact]
     public void ChildCanOverrideParentWithoutChangingIt()
     {
         var parent = new Scope(); parent.Register("rule", 1); parent.Seal();

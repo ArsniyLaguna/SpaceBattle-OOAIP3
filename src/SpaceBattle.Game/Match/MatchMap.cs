@@ -18,19 +18,15 @@ internal sealed class MatchMap
     public bool Outside(Cell p) => p.IsOutside(_rules.Width, _rules.Height);
     public bool Boundary(Cell p) => Outside(p) || p.X <= 0 || p.Y <= 0 || p.X >= _rules.Width - 1 || p.Y >= _rules.Height - 1;
     /// <summary>Доля пути до первого касания границы, либо null, если её нет.</summary>
-    public double? BoundaryFraction(Cell from, Cell to)
+    public double? BoundaryFraction(Cell from, Cell to) =>
+        new[] { AxisContact(from.X, to.X, _rules.Width - 1), AxisContact(from.Y, to.Y, _rules.Height - 1) }.Min();
+
+    private static double? AxisContact(double from, double to, double maximum)
     {
-        var dx = to.X - from.X;
-        var dy = to.Y - from.Y;
-        double? result = null;
-        void Consider(double fraction)
-        {
-            if (fraction >= 0 && fraction <= 1 && (!result.HasValue || fraction < result)) result = fraction;
-        }
-        if (dx < 0 && to.X <= 0) Consider(-from.X / dx);
-        if (dx > 0 && to.X >= _rules.Width - 1) Consider((_rules.Width - 1 - from.X) / dx);
-        if (dy < 0 && to.Y <= 0) Consider(-from.Y / dy);
-        if (dy > 0 && to.Y >= _rules.Height - 1) Consider((_rules.Height - 1 - from.Y) / dy);
-        return result;
+        var displacement = to - from;
+        if (displacement == 0) return null;
+        var edge = displacement < 0 ? 0 : maximum;
+        var fraction = (edge - from) / displacement;
+        return fraction is >= 0 and <= 1 ? fraction : null;
     }
 }

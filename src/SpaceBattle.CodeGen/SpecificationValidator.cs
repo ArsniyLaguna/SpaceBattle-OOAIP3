@@ -27,7 +27,8 @@ internal static class SpecificationValidator
     {
         if (root is not JsonObject specification || specification["actions"] is not JsonArray list || list.Count == 0)
             throw new InvalidDataException("Спецификация не содержит действий.");
-        ValidateProperties(specification, "actions");
+        ValidateProperties(specification, "actions", "argument");
+        var argument = ParseParameter(ReadString(specification, "argument") ?? "");
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var codes = new HashSet<int>();
         var result = new List<ActionSpec>(list.Count);
@@ -46,29 +47,28 @@ internal static class SpecificationValidator
                 throw new InvalidDataException("Действие, роль и метод должны быть идентификаторами.");
             if (string.IsNullOrWhiteSpace(adapterParams))
                 throw new InvalidDataException($"У действия '{action}' не заданы параметры адаптера.");
-            var parameters = ParameterNames(adapterParams!);
-            if (!adapterParams!.Split(',').Any(part => part.Trim() == "MatchShip ship"))
-                throw new InvalidDataException($"У действия '{action}' параметры адаптера должны включать MatchShip ship.");
+            var parameters = ReadAdapterParameters(adapterParams, argument);
             if (!names.Add(action!))
                 throw new InvalidDataException($"Действие '{action}' указано дважды.");
-            var effects = EffectValidator.Read(entry, action!, parameters);
-            result.Add(new ActionSpec(action!, code, role!, method!, adapterParams!, string.Join(", ", parameters), effects));
+            var effects = EffectValidator.Read(entry, action!, parameters.Select(parameter => parameter.Name).ToArray());
+            result.Add(new ActionSpec(action!, code, role!, method!, argument, adapterParams, parameters, effects));
         }
         return result;
     }
 
-    private static IReadOnlyList<string> ParameterNames(string adapterParams)
+    private static AdapterParameter ParseParameter(string declaration)
     {
-        var names = new List<string>();
-        foreach (var part in adapterParams.Split(','))
-        {
-            var tokens = part.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (tokens.Length != 2 || !IsIdentifier(tokens[0]) || !IsIdentifier(tokens[1]))
-                throw new InvalidDataException("Некорректные параметры адаптера.");
-            if (names.Contains(tokens[^1], StringComparer.Ordinal))
-                throw new InvalidDataException("Параметр адаптера указан дважды.");
-            names.Add(tokens[^1]);
-        }
-        return names;
+        var tokens = declaration.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (tokens.Length != 2 || !tokens.All(IsIdentifier))
+            throw new InvalidDataException("Некорректная декларация параметра.");
+        return new(tokens[0], tokens[1]);
+    }
+
+    private static IReadOnlyList<AdapterParameter> ReadAdapterParameters(string declarations, AdapterParameter argument)
+    {
+        var parameters = declarations.Split(',').Select(ParseParameter).ToArray();
+        if (parameters.DistinctBy(p => p.Name).Count() != parameters.Length || !parameters.Contains(argument))
+            throw new InvalidDataException("Ожидается один входной аргумент и уникальные имена параметров.");
+        return parameters;
     }
 }

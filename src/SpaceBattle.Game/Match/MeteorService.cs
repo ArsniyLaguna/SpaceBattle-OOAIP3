@@ -3,6 +3,15 @@ namespace SpaceBattle.Game.Match;
 /// <summary>Определяет область поражения метеорита и передаёт урон обработчику.</summary>
 internal sealed class MeteorService(MatchWorld world, IDamageService damage)
 {
+    private static readonly IReadOnlyDictionary<MeteorShape, Func<double, double, int, bool>> Shapes =
+        new Dictionary<MeteorShape, Func<double, double, int, bool>>
+        {
+            [MeteorShape.Square] = (dx, dy, radius) => dx <= radius && dy <= radius,
+            [MeteorShape.Circle] = (dx, dy, radius) => dx * dx + dy * dy <= (double)radius * radius
+        };
+
+    private readonly Func<double, double, int, bool> _contains = Shapes[world.Rules.MeteorShape];
+
     public void Apply(Cell center)
     {
         if (world.Map.Outside(center)) throw new InvalidOperationException("Точка метеорита за пределами карты.");
@@ -14,12 +23,6 @@ internal sealed class MeteorService(MatchWorld world, IDamageService damage)
     {
         var dx = Math.Abs(position.X - center.X);
         var dy = Math.Abs(position.Y - center.Y);
-        var radius = world.Rules.MeteorRadius;
-        return world.Rules.MeteorShape switch
-        {
-            MeteorShape.Square => dx <= radius && dy <= radius,
-            MeteorShape.Circle => dx * dx + dy * dy <= (double)radius * radius,
-            _ => throw new InvalidOperationException("Неизвестная форма области метеорита.")
-        };
+        return _contains(dx, dy, world.Rules.MeteorRadius);
     }
 }

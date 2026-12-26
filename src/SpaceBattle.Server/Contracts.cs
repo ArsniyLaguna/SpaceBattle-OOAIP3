@@ -4,7 +4,10 @@ namespace SpaceBattle.Server;
 
 public sealed record LobbyOptions(int[] TeamSizes);
 public sealed record ServerOptions(int QueueCapacity, int TickMilliseconds, int[] TeamSizes,
-    int InitialRating, int RatingStep, string DataDirectory, int IdleSeconds = 60, int MessageBytes = 4096, int ReconnectSeconds = 0);
+    int InitialRating, int RatingStep, string DataDirectory, int IdleSeconds = 60, int MessageBytes = 4096, int ReconnectSeconds = 0, int RecentResults = ServerOptions.DefaultRecentResults)
+{
+    public const int DefaultRecentResults = 5;
+}
 
 public sealed record Profile(string Id, int Rating, Guid? LastGame = null);
 public sealed record Settings(MatchRules Rules, IReadOnlyList<Cell> Obstacles);
@@ -40,6 +43,7 @@ public interface ICheckpoints
     void Save(Checkpoint checkpoint);
     IEnumerable<Guid> Ids();
     IEnumerable<Checkpoint> Candidates(Guid id);
+    string[] Members(Guid id) => [];
     void Quarantine(Guid id);
     void Delete(Guid id);
 }

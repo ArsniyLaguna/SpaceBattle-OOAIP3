@@ -104,10 +104,12 @@ public sealed partial class ServerTests : IDisposable
         string token;
         Guid id;
         View expected;
+        string player;
         await using (var server = Make(500))
         {
             token = await server.Register();
             var a = (await server.Connect(token))!;
+            player = a.Player;
             id = await Start(server, a);
             await server.Send(a, new("act", Game: id, Action: PlayerAction.RequestSupply, Tick: 1));
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
@@ -117,6 +119,20 @@ public sealed partial class ServerTests : IDisposable
             expected = await State(server, a);
             Assert.Equal("delivering", expected.Last!.Refusal);
         }
+        // Между ответом state и остановкой таймер может завершить ещё один такт.
+        // Независимо воспроизводим приказы до последнего зафиксированного такта.
+        var saved = new JsonCheckpoints(_dir.FullName).Candidates(id).First();
+        Assert.True(saved.State.Elapsed >= expected.State.Elapsed);
+        string[] Team(int team) => expected.State.Players.Where(p => p.Team == team).Select(p => p.Player).ToArray();
+        var rules = Rules with { TeamSize = 2 };
+        var control = new BattleMatch(Team(0), Team(1), rules, MeteorSequence.Create(rules, saved.Seed));
+        for (int tick = 1; tick <= saved.State.Elapsed; tick++)
+        {
+            if (tick <= 2) control.Submit(player, PlayerAction.RequestSupply);
+            control.Tick();
+        }
+        Assert.Equal(JsonSerializer.Serialize(control.Capture()), JsonSerializer.Serialize(saved.State));
+        expected = expected with { State = control.Observe() };
         File.Copy(Path.Combine(_dir.FullName, "users.json"), Path.Combine(target, "users.json"));
         Directory.CreateDirectory(Path.Combine(target, "matches"));
         foreach (var f in Directory.GetFiles(Path.Combine(_dir.FullName, "matches")))
@@ -128,7 +144,7 @@ public sealed partial class ServerTests : IDisposable
             Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(actual));
         }
         File.WriteAllText(Path.Combine(target, "matches", $"{id}.{expected.State.Elapsed % 2}.json"), "{");
-        Assert.Equal(expected.State.Elapsed - 1, new JsonCheckpoints(target).Candidates(id).Single().State.Elapsed);
+        Assert.Equal(expected.State.Elapsed, new JsonCheckpoints(target).Candidates(id).First().State.Elapsed);
     }
 
     [Fact]
@@ -203,6 +219,10 @@ public sealed partial class ServerTests : IDisposable
             return Encoding.UTF8.GetString(buffer, 0, reply.Count);
         }
         Assert.Contains("invalid-json", await Call("""{"op":"act","player":"someone"}"""));
+        Assert.Contains("invalid-json", await Call("""{"op":"act","action":"1"}"""));
+        Assert.Contains("invalid-json", await Call("""{"op":"act","action":1}"""));
+        Assert.Contains("no-game", await Call("""{"op":"act","action":"fire"}"""));
+        Assert.Contains("invalid-json", await Call("""{"op":"act","action":"TurnRight, Fire"}"""));
         Assert.Contains("rating", await Call("""{"op":"me"}"""));
         Assert.Contains("room", await Call("""{"op":"create","size":2}"""));
         Assert.Contains("teamSize", await Call("""{"op":"rooms"}"""));

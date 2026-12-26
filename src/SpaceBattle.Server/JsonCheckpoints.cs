@@ -15,11 +15,40 @@ public sealed class JsonCheckpoints : ICheckpoints
 
     private string Slot(Guid id, int index) => Path.Combine(_directory, $"{id}.{index}.json");
 
+    private string Replica(Guid id) => Path.Combine(_directory, $"{id}.latest.json");
+
+    private string Roster(Guid id) => Path.Combine(_directory, $"{id}.members");
+
+    public string[] Members(Guid id)
+    {
+        try { return JsonSerializer.Deserialize<string[]>(File.ReadAllBytes(Roster(id))) ?? []; }
+        catch (FileNotFoundException)
+        {
+            // Старое хранилище может не содержать отдельного состава.
+            for (int i = 0; i < 2; i++)
+            {
+                try
+                {
+                    if (Read(id, Slot(id, i), i) is {} saved)
+                        return saved.State.Players.Select(p => p.Player).ToArray();
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException) { }
+            }
+            return [];
+        }
+    }
+
+    private IEnumerable<string> Files(Guid id) => [Slot(id, 0), Slot(id, 1), Replica(id)];
+
     public void Save(Checkpoint checkpoint)
     {
+        if (!File.Exists(Roster(checkpoint.Id)))
+            AtomicJson.Write(Roster(checkpoint.Id), checkpoint.State.Players.Select(p => p.Player).ToArray());
         var bytes = JsonSerializer.SerializeToUtf8Bytes(checkpoint);
-        AtomicJson.Write(Slot(checkpoint.Id, checkpoint.State.Elapsed % 2),
-            new Envelope(2, bytes, Convert.ToHexString(SHA256.HashData(bytes))));
+        var envelope = new Envelope(2, bytes, Convert.ToHexString(SHA256.HashData(bytes)));
+        AtomicJson.Write(Slot(checkpoint.Id, checkpoint.State.Elapsed % 2), envelope);
+        // Успех возвращается после записи обеих копий, включая изменения Pending в том же такте.
+        AtomicJson.Write(Replica(checkpoint.Id), envelope);
     }
 
     public IEnumerable<Guid> Ids() => Directory.EnumerateFiles(_directory, "*.json")
@@ -28,28 +57,18 @@ public sealed class JsonCheckpoints : ICheckpoints
 
     public IEnumerable<Checkpoint> Candidates(Guid id)
     {
-        var valid = new List<Checkpoint>(2);
-        Exception? unavailable = null;
-        for (int i = 0; i < 2; i++)
+        var valid = new List<Checkpoint>(3);
+        foreach (var (path, parity) in new (string, int?)[]
+            { (Slot(id, 0), 0), (Slot(id, 1), 1), (Replica(id), null) })
         {
-            try
-            {
-                if (Read(id, i) is { } saved) valid.Add(saved);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                unavailable = ex;
-                Console.Error.WriteLine($"Cannot read {Slot(id, i)}: {ex.Message}");
-            }
+            if (Read(id, path, parity) is { } saved) valid.Add(saved);
         }
-        foreach (var saved in valid.OrderByDescending(c => c.State.Elapsed)) yield return saved;
-        // Временная недоступность файла не означает повреждение данных.
-        if (unavailable != null && valid.Count == 0) throw new IOException("Cannot read snapshots", unavailable);
+        // При незавершённой записи основная копия может быть новее в пределах того же такта.
+        return valid.OrderByDescending(c => c.State.Elapsed).DistinctBy(c => c.State.Elapsed);
     }
 
-    private Checkpoint? Read(Guid id, int index)
+    private static Checkpoint? Read(Guid id, string path, int? parity)
     {
-        var path = Slot(id, index);
         try
         {
             var entry = JsonSerializer.Deserialize<Envelope>(File.ReadAllBytes(path));
@@ -59,10 +78,10 @@ public sealed class JsonCheckpoints : ICheckpoints
             {
                 1 => LegacyReplay.Import(entry.Payload),
                 2 => JsonSerializer.Deserialize<Checkpoint>(entry.Payload),
-                _ => null
+                _ => throw new NotSupportedException($"Unsupported checkpoint version {entry.Version}")
             };
             return checkpoint is { State: not null, Last: not null } && checkpoint.Id == id &&
-                checkpoint.State.Elapsed % 2 == index ? checkpoint : null;
+                (parity is null || checkpoint.State.Elapsed % 2 == parity) ? checkpoint : null;
         }
         catch (FileNotFoundException) { return null; }
         catch (Exception ex) when (ex is JsonException or InvalidDataException or ArgumentException
@@ -74,15 +93,16 @@ public sealed class JsonCheckpoints : ICheckpoints
 
     public void Quarantine(Guid id)
     {
+        File.Delete(Roster(id));
         var target = Path.Combine(_directory, "damaged");
         Directory.CreateDirectory(target);
-        foreach (var file in new[] { Slot(id, 0), Slot(id, 1) })
+        foreach (var file in Files(id))
             if (File.Exists(file)) File.Move(file, Path.Combine(target, Path.GetFileName(file)), true);
     }
 
     public void Delete(Guid id)
     {
-        File.Delete(Slot(id, 0));
-        File.Delete(Slot(id, 1));
+        foreach (var file in Files(id)) File.Delete(file);
+        File.Delete(Roster(id));
     }
 }

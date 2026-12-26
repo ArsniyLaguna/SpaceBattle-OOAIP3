@@ -25,7 +25,7 @@ namespace SpaceBattle.Server
                 builder.Configuration.GetValue<int>("standbyRetryMs"), CancellationToken.None);
             builder.Services.AddSingleton(_ => lease);
             builder.Services.AddSingleton(new Settings(rules, map.Obstacles));
-            builder.Services.AddSingleton<IUserRepository>(_ => new JsonUsers(options.DataDirectory));
+            builder.Services.AddSingleton<IUserRepository>(_ => new JsonUsers(options.DataDirectory, options.RecentResults));
             builder.Services.AddSingleton<ICheckpoints>(_ => new JsonCheckpoints(options.DataDirectory));
             builder.Services.AddSingleton<MatchServer>();
             var app = builder.Build();

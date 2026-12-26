@@ -34,10 +34,13 @@ public static class MatchRulesValidator
         ArgumentOutOfRangeException.ThrowIfGreaterThan(rules.FuelPerMove, rules.MaxFuel);
         if (!(rules.InitialHullFraction <= 1 && rules.MaxHull * rules.InitialHullFraction >= 1))
             throw new ArgumentOutOfRangeException(nameof(rules.InitialHullFraction));
-        if (!(rules.InitialFuelFraction >= 0 && rules.InitialFuelFraction <= 1))
-            throw new ArgumentOutOfRangeException(nameof(rules.InitialFuelFraction));
-        if (!(rules.InitialAmmoFraction >= 0 && rules.InitialAmmoFraction <= 1))
-            throw new ArgumentOutOfRangeException(nameof(rules.InitialAmmoFraction));
+        Fraction(rules.InitialFuelFraction, nameof(rules.InitialFuelFraction));
+        Fraction(rules.InitialAmmoFraction, nameof(rules.InitialAmmoFraction));
+
+        static void Fraction(double value, string name)
+        {
+            if (!(value >= 0 && value <= 1)) throw new ArgumentOutOfRangeException(name);
+        }
     }
 
     private static void ValidateLimits(MatchRules rules)
@@ -57,15 +60,30 @@ public static class MatchRulesValidator
 
     private static void ValidateGeometry(MatchRules rules)
     {
-        if (!double.IsFinite(rules.ShipSpeed) || rules.ShipSpeed < Cell.Resolution)
-            throw new ArgumentOutOfRangeException(nameof(rules.ShipSpeed));
-        if (!double.IsFinite(rules.TorpedoSpeed) || rules.TorpedoSpeed < Cell.Resolution)
-            throw new ArgumentOutOfRangeException(nameof(rules.TorpedoSpeed));
+        Speed(rules.ShipSpeed, nameof(rules.ShipSpeed));
+        Speed(rules.TorpedoSpeed, nameof(rules.TorpedoSpeed));
         if (!(rules.TurnDegrees > 0 && rules.TurnDegrees <= 360)) throw new ArgumentOutOfRangeException(nameof(rules.TurnDegrees));
-        if (!double.IsFinite(rules.ShipRadius) || rules.ShipRadius <= 0) throw new ArgumentOutOfRangeException(nameof(rules.ShipRadius));
-        if (!double.IsFinite(rules.ObstacleRadius) || rules.ObstacleRadius <= 0) throw new ArgumentOutOfRangeException(nameof(rules.ObstacleRadius));
-        if (!double.IsFinite(rules.TeamAInitialHeadingDegrees)) throw new ArgumentOutOfRangeException(nameof(rules.TeamAInitialHeadingDegrees));
-        if (!double.IsFinite(rules.TeamBInitialHeadingDegrees)) throw new ArgumentOutOfRangeException(nameof(rules.TeamBInitialHeadingDegrees));
+        Radius(rules.ShipRadius, nameof(rules.ShipRadius));
+        Radius(rules.ObstacleRadius, nameof(rules.ObstacleRadius));
+        Finite(rules.TeamAInitialHeadingDegrees, nameof(rules.TeamAInitialHeadingDegrees));
+        Finite(rules.TeamBInitialHeadingDegrees, nameof(rules.TeamBInitialHeadingDegrees));
+
+        static void Speed(double value, string name)
+        {
+            Finite(value, name);
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, Cell.Resolution, name);
+        }
+
+        static void Radius(double value, string name)
+        {
+            Finite(value, name);
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value, name);
+        }
+
+        static void Finite(double value, string name)
+        {
+            if (!double.IsFinite(value)) throw new ArgumentOutOfRangeException(name);
+        }
     }
 
     private static void ValidateSpawns(MatchRules rules)

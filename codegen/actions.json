@@ -1,4 +1,5 @@
 {
+  "argument": "MatchShip ship",
   "actions": [
     {
       "role": "IMovable",

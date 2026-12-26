@@ -7,9 +7,11 @@ namespace SpaceBattle.Tests;
 public sealed partial class ServerTests
 {
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task AllAcknowledgedOrdersSurviveHandoff(bool planned)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task AllAcknowledgedOrdersSurviveHandoff(bool planned, bool damagedSlot)
     {
         var path = _dir.CreateSubdirectory("standby").FullName;
         var games = new List<(string Token, Guid Id)>();
@@ -28,6 +30,11 @@ public sealed partial class ServerTests
             if (!planned) CopyStorage(path);
         }
         if (planned) CopyStorage(path);
+        if (damagedSlot)
+        {
+            foreach (var (_, id) in games)
+                File.WriteAllText(Path.Combine(path, "matches", $"{id}.0.json"), "{");
+        }
 
         await using var standby = Make(800, path: path);
         await standby.Restore();

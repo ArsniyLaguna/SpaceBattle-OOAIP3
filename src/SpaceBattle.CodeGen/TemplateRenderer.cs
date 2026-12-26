@@ -33,11 +33,10 @@ internal static class TemplateRenderer
         var services = new SortedSet<string>(StringComparer.Ordinal);
         var registrations = string.Join("\n        ", actions.Select(action =>
         {
-            var parameters = action.AdapterParams.Split(',').Select(part => part.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries));
-            var arguments = parameters.Select(parameter =>
+            var arguments = action.Parameters.Select(parameter =>
             {
-                if (parameter[1] == "ship") return "ShipArgument(args)";
-                var type = parameter[0];
+                if (parameter == action.Argument) return "InputArgument(args)";
+                var type = parameter.Type;
                 var resolve = $"scope.Resolve<{type}>(nameof({type}))";
                 services.Add(resolve);
                 return resolve;
@@ -45,6 +44,7 @@ internal static class TemplateRenderer
             return $"root.RegisterFactory<ICommand>(\"command.{action.Action}\", (scope, args) => {action.Action}Registration.Create({string.Join(", ", arguments)}));";
         }));
         var mappingContent = mappingTemplate
+            .Replace("{{InputType}}", actions[0].Argument.Type, StringComparison.Ordinal)
             .Replace("{{Registrations}}", registrations, StringComparison.Ordinal)
             .Replace("{{Dependencies}}", string.Join("\n        ", services.Select(service => $"_ = {service};")), StringComparison.Ordinal);
         EnsureNoPlaceholders(mappingContent, "Mapping");
@@ -70,7 +70,7 @@ internal static class TemplateRenderer
         .Replace("{{Role}}", action.Role, StringComparison.Ordinal)
         .Replace("{{Method}}", action.Method, StringComparison.Ordinal)
         .Replace("{{AdapterParams}}", action.AdapterParams, StringComparison.Ordinal)
-        .Replace("{{AdapterArgs}}", action.AdapterArgs, StringComparison.Ordinal)
+        .Replace("{{AdapterArgs}}", string.Join(", ", action.Parameters.Select(parameter => parameter.Name)), StringComparison.Ordinal)
         .Replace("{{Effects}}", RenderEffects(action, effectTemplate), StringComparison.Ordinal);
 
     private static string RenderEffects(ActionSpec action, string template)

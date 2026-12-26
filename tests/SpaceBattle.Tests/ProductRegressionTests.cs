@@ -14,10 +14,11 @@ public sealed class ProductRegressionTests
     private static BattleMatch Game(MatchRules rules) => new(["A"], ["B"], rules, _ => new(0, 0));
 
     [Theory]
-    [InlineData(3, 1, 100)]
-    [InlineData(5, 4, 100)]
-    [InlineData(5, 3.5, 35)]
-    public void ShipCrossingAnExistingProjectileTakesDamage(int x, double speed, int damage)
+    [InlineData(3, 1, 100, 1, 100, 3)]
+    [InlineData(5, 4, 100, 1, 100, 5)]
+    [InlineData(5, 3.5, 35, 0, 65, 1.5)]
+    public void ShipCrossingAnExistingProjectileTakesDamage(int x, double speed, int damage,
+        int deaths, int hull, double finalX)
     {
         var match = Game(Duel with { TeamBSpawnPoints = [new(x, 5)], ShipSpeed = speed, TorpedoDamage = damage });
         match.Submit("A", PlayerAction.Fire);
@@ -27,10 +28,10 @@ public sealed class ProductRegressionTests
         var events = match.Tick();
         Assert.Equal(0, match.TorpedoCount);
         Assert.Single(events, e => e.Kind == "hit" && e.Player == "B");
-        Assert.Equal(damage == 100 ? 1 : 0, match.Players[0].Kills);
-        Assert.Equal(damage == 100 ? 1 : 0, match.Players[1].Deaths);
-        Assert.Equal(damage == 100 ? 100 : 65, match.Players[1].Hull);
-        Assert.Equal(damage == 100 ? x : x - speed, match.Players[1].Position.X);
+        Assert.Equal(deaths, match.Players[0].Kills);
+        Assert.Equal(deaths, match.Players[1].Deaths);
+        Assert.Equal(hull, match.Players[1].Hull);
+        Assert.Equal(finalX, match.Players[1].Position.X);
         Assert.Equal(0, match.Players[0].Deaths);
     }
 

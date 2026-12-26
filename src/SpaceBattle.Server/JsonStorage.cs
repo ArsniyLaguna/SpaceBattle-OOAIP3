@@ -17,17 +17,17 @@ internal static class AtomicJson
 }
 
 // Записи последовательны. Читатели видят только полностью сохранённую версию.
-public sealed class JsonUsers(string directory) : IUserRepository
+public sealed class JsonUsers(string directory, int recentResults = ServerOptions.DefaultRecentResults) : IUserRepository
 {
-    private const int RecentResults = 5;
     private sealed record Data(Dictionary<string, Profile> Users, Dictionary<Guid, MatchResult> Results,
         HashSet<Guid>? Aborted = null, HashSet<Guid>? PendingCleanup = null);
     private readonly object _writer = new();
     private readonly string _path = Path.Combine(directory, "users.json");
-    private volatile Data _data = Read(Path.Combine(directory, "users.json"));
+    private volatile Data _data = Read(Path.Combine(directory, "users.json"), recentResults);
 
-    private static Data Read(string file)
+    private static Data Read(string file, int recentResults)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(recentResults);
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         try
         {
@@ -37,9 +37,8 @@ public sealed class JsonUsers(string directory) : IUserRepository
             var pending = new HashSet<Guid>(data.PendingCleanup ?? []);
             pending.UnionWith(data.Aborted ?? []);
             pending.UnionWith(data.Results.Keys);
-            var recent = data.Results.TakeLast(RecentResults).ToDictionary();
-            var users = data.Users.ToDictionary(p => p.Key, p =>
-                p.Value.LastGame is Guid last && !recent.ContainsKey(last) ? p.Value with { LastGame = null } : p.Value);
+            var recent = data.Results.TakeLast(recentResults).ToDictionary();
+            var users = data.Users.ToDictionary(p => p.Key, p => RetainedProfile(p.Value, recent));
             return new(users, recent, PendingCleanup: pending);
         }
         catch (FileNotFoundException)
@@ -50,6 +49,9 @@ public sealed class JsonUsers(string directory) : IUserRepository
             return new([], []);
         }
     }
+
+    private static Profile RetainedProfile(Profile profile, IReadOnlyDictionary<Guid, MatchResult> results) =>
+        profile.LastGame is Guid last && !results.ContainsKey(last) ? profile with { LastGame = null } : profile;
 
     private static void Validate(Data data)
     {
@@ -114,15 +116,15 @@ public sealed class JsonUsers(string directory) : IUserRepository
         {
             if (Closed(game)) return;
             var users = new Dictionary<string, Profile>(_data.Users);
-            var results = _data.Results.TakeLast(RecentResults - 1).ToDictionary();
+            var results = _data.Results.TakeLast(recentResults - 1).ToDictionary();
             results.Add(game, result);
             var scores = new Dictionary<string, int>(changes);
             foreach (var (key, profile) in _data.Users)
             {
                 if (scores.Remove(profile.Id, out var delta))
                     users[key] = profile with { Rating = Math.Max(0, checked(profile.Rating + delta)), LastGame = game };
-                else if (profile.LastGame is Guid last && !results.ContainsKey(last))
-                    users[key] = profile with { LastGame = null };
+                else
+                    users[key] = RetainedProfile(profile, results);
             }
             if (scores.Count != 0) throw new InvalidDataException("Unknown player");
             Commit(_data with { Users = users, Results = results, PendingCleanup = new(_data.PendingCleanup ?? []) { game } });
