@@ -24,7 +24,7 @@ internal sealed class GameRecovery(ICheckpoints store, IUserRepository users, Ga
         foreach (var id in ids)
         {
             try { RestoreOne(id, store.Candidates(id).ToArray()); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+            catch (Exception ex) when (StorageError.IsRecoveryUnavailable(ex))
             {
                 logger.LogWarning(ex, "Waiting for storage of {Game}", id);
                 string[] players;
@@ -59,7 +59,7 @@ internal sealed class GameRecovery(ICheckpoints store, IUserRepository users, Ga
                 return;
             }
             catch (OperationCanceledException) when (_stop.IsCancellationRequested) { return; }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+            catch (Exception ex) when (StorageError.IsRecoveryUnavailable(ex))
             {
                 logger.LogDebug(ex, "Still waiting for {Game}", id);
             }

@@ -12,7 +12,7 @@ public static class MatchRulesValidator
         ArgumentOutOfRangeException.ThrowIfNotEqual(rules.MaxActionsPerPlayerPerTick, 1);
         ArgumentOutOfRangeException.ThrowIfNegative(rules.TorpedoDamage);
         ArgumentOutOfRangeException.ThrowIfNegative(rules.ScorePerDeath);
-        if (rules.CollisionDamage < 0) throw new ArgumentOutOfRangeException(nameof(rules.CollisionDamage));
+        ArgumentOutOfRangeException.ThrowIfNegative(rules.CollisionDamage.GetValueOrDefault(), nameof(rules.CollisionDamage));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rules.MeteorInterval);
         ArgumentOutOfRangeException.ThrowIfNegative(rules.MeteorRadius);
         if (!Enum.IsDefined(rules.MeteorShape)) throw new ArgumentOutOfRangeException(nameof(rules.MeteorShape));

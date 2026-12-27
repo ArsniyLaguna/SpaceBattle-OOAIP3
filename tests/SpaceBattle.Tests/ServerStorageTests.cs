@@ -141,6 +141,38 @@ public sealed partial class ServerTests
     }
 
     [Fact]
+    public async Task InvalidCommitMarkerPreventsLegacyFallbackAndSave()
+    {
+        Guid id;
+        await using (var server = Make()) id = await Start(server, await New(server));
+        var store = new JsonCheckpoints(_dir.FullName);
+        var original = Assert.Single(store.Candidates(id));
+        var marker = Path.Combine(_dir.FullName, "matches", $"{id}.commit.json");
+        const string invalidMarker = """{"Version":1,"Slot":2,"Digest":""}""";
+        File.WriteAllText(marker, invalidMarker);
+
+        Assert.Empty(store.Candidates(id));
+        Assert.Throws<InvalidDataException>(() => store.Save(original));
+        Assert.Equal(invalidMarker, File.ReadAllText(marker));
+    }
+
+    [Fact]
+    public async Task InterruptedFirstSaveCanBeRetriedWithoutRestoringUncommittedCopy()
+    {
+        Guid id;
+        await using (var server = Make()) id = await Start(server, await New(server));
+        var store = new JsonCheckpoints(_dir.FullName);
+        var original = Assert.Single(store.Candidates(id));
+        var marker = Path.Combine(_dir.FullName, "matches", $"{id}.commit.json");
+        // Слоты могли быть уже записаны, пока отметка всё ещё не подтверждает ни одного из них.
+        File.WriteAllText(marker, """{"Version":1,"Slot":0,"Digest":""}""");
+
+        Assert.Empty(store.Candidates(id));
+        store.Save(original with { State = original.State with { Elapsed = 1 } });
+        Assert.Equal(1, Assert.Single(store.Candidates(id)).State.Elapsed);
+    }
+
+    [Fact]
     public async Task ConfiguredRecentResultsOutsideLimitAreRejected()
     {
         var path = _dir.FullName;

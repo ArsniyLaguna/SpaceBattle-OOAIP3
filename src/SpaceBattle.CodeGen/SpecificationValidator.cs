@@ -7,14 +7,15 @@ internal static class SpecificationValidator
 {
     public static IReadOnlyList<RuleStageSpec> Rules(JsonNode? root)
     {
-        if (root is not JsonObject specification || specification["pipeline"] is not JsonArray list)
-            throw new InvalidDataException("Спецификация не содержит этапов матча.");
+        const string missingPipeline = "Спецификация не содержит этапов матча.";
+        var specification = RequireNode<JsonObject>(root, missingPipeline);
+        var list = RequireNode<JsonArray>(specification["pipeline"], missingPipeline);
         ValidateProperties(specification, "pipeline");
         var stages = new List<RuleStageSpec>();
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var node in list)
         {
-            if (node is not JsonObject entry) throw new InvalidDataException("Этап должен быть объектом.");
+            var entry = RequireNode<JsonObject>(node, "Этап должен быть объектом.");
             ValidateProperties(entry, "name", "when");
             var name = ReadString(entry, "name");
             if (!IsIdentifier(name) || !names.Add(name!)) throw new InvalidDataException("Некорректное или повторное имя этапа.");
@@ -25,8 +26,9 @@ internal static class SpecificationValidator
 
     public static IReadOnlyList<ActionSpec> Actions(JsonNode? root)
     {
-        if (root is not JsonObject specification || specification["actions"] is not JsonArray list || list.Count == 0)
-            throw new InvalidDataException("Спецификация не содержит действий.");
+        const string missingActions = "Спецификация не содержит действий.";
+        var specification = RequireNode<JsonObject>(root, missingActions);
+        var list = RequireNonEmptyArray(specification["actions"], missingActions);
         ValidateProperties(specification, "actions", "argument");
         var argument = ParseParameter(ReadString(specification, "argument") ?? "");
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -34,8 +36,7 @@ internal static class SpecificationValidator
         var result = new List<ActionSpec>(list.Count);
         foreach (var node in list)
         {
-            if (node is not JsonObject entry)
-                throw new InvalidDataException("Действие должно быть объектом.");
+            var entry = RequireNode<JsonObject>(node, "Действие должно быть объектом.");
             ValidateProperties(entry, "name", "code", "role", "method", "adapterParams", "effects");
             var action = ReadString(entry, "name");
             if (entry["code"] is not JsonValue codeValue || !codeValue.TryGetValue<int>(out var code) || code < 0 || !codes.Add(code))
