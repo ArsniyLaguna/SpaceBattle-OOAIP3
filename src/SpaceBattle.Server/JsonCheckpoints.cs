@@ -28,16 +28,14 @@ public sealed class JsonCheckpoints : ICheckpoints
         catch (FileNotFoundException)
         {
             // Старое хранилище может не содержать отдельного состава.
-            for (int i = 0; i < 2; i++)
-            {
-                try
-                {
-                    if (Read(id, Slot(id, i), i) is {} saved)
-                        return saved.State.Players.Select(p => p.Player).ToArray();
-                }
-                catch (Exception ex) when (StorageError.IsRecoveryUnavailable(ex)) { }
-            }
-            return [];
+            var saved = Enumerable.Range(0, 2).Select(ReadLegacySlot).OfType<Checkpoint>().FirstOrDefault();
+            return saved?.State.Players.Select(player => player.Player).ToArray() ?? [];
+        }
+
+        Checkpoint? ReadLegacySlot(int index)
+        {
+            try { return Read(id, Slot(id, index), index); }
+            catch (Exception ex) when (StorageError.IsRecoveryUnavailable(ex)) { return null; }
         }
     }
 
@@ -102,16 +100,13 @@ public sealed class JsonCheckpoints : ICheckpoints
                 if (copy is { } saved) { yield return saved; yield break; }
             }
             // Временно недоступная копия не доказывает повреждение: матч ждёт повторного чтения.
-            if (unavailable) throw new IOException("Committed checkpoint is temporarily unreadable");
+            Guard.Io(!unavailable, "Committed checkpoint is temporarily unreadable");
             yield break;
         }
-        var valid = new List<Checkpoint>(3);
-        foreach (var (path, parity) in new (string, int?)[]
-            { (Slot(id, 0), 0), (Slot(id, 1), 1), (Replica(id), null) })
-        {
-            if (Read(id, path, parity) is { } saved) valid.Add(saved);
-        }
+        var paths = new (string Path, int? Parity)[]
+            { (Slot(id, 0), 0), (Slot(id, 1), 1), (Replica(id), null) };
         // При незавершённой записи основная копия может быть новее в пределах того же такта.
+        var valid = paths.Select(slot => Read(id, slot.Path, slot.Parity)).OfType<Checkpoint>();
         foreach (var saved in valid.OrderByDescending(c => c.State.Elapsed).DistinctBy(c => c.State.Elapsed))
             yield return saved;
     }
@@ -146,8 +141,8 @@ public sealed class JsonCheckpoints : ICheckpoints
         try
         {
             var commit = JsonSerializer.Deserialize<Commit>(File.ReadAllBytes(path));
-            if (commit is not { Version: 1, Slot: >= 0 and <= 1, Digest: not null })
-                throw new InvalidDataException("Invalid checkpoint commit marker");
+            Guard.Data(commit is { Version: 1, Slot: >= 0 and <= 1, Digest: not null },
+                "Invalid checkpoint commit marker");
             return commit;
         }
         catch (FileNotFoundException) { return null; }

@@ -31,8 +31,7 @@ public sealed partial class BattleMatch
     }
     private void EnsureReady()
     {
-        if (_executing || Result is not null || Faulted)
-            throw new InvalidOperationException("Матч выполняет такт, завершён или остановлен из-за ошибки.");
+        Guard.State(!(_executing || Result is not null || Faulted), "Матч выполняет такт, завершён или остановлен из-за ошибки.");
     }
 
     public IReadOnlyList<GameEvent> Tick()

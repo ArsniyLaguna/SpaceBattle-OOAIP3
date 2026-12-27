@@ -51,8 +51,7 @@ public sealed class JsonUsers(string directory, int recentResults = ServerOption
         catch (FileNotFoundException)
         {
             var matches = Path.Combine(Path.GetDirectoryName(file)!, "matches");
-            if (Directory.Exists(matches) && Directory.EnumerateFiles(matches, "*.json").Any())
-                throw new InvalidDataException("Missing users.json for active games");
+            Guard.Data(!(Directory.Exists(matches) && Directory.EnumerateFiles(matches, "*.json").Any()), "Missing users.json for active games");
             return new([], []);
         }
     }
@@ -69,17 +68,15 @@ public sealed class JsonUsers(string directory, int recentResults = ServerOption
 
     private static void Validate(Data data)
     {
-        if (data.Users == null || data.Results == null) throw new InvalidDataException("Missing users or results");
+        Guard.Data(!(data.Users == null || data.Results == null), "Missing users or results");
         var ids = new HashSet<string>();
         foreach (var (hash, profile) in data.Users)
-            if (hash.Length != 64 || !hash.All(Uri.IsHexDigit) || profile == null || profile.Rating < 0 ||
+            Guard.Data(!(hash.Length != 64 || !hash.All(Uri.IsHexDigit) || profile == null || profile.Rating < 0 ||
                 !Guid.TryParseExact(profile.Id, "N", out _) || !ids.Add(profile.Id) ||
-                (profile.Name is { Length: > 0 } name && !DisplayName.IsValid(name)))
-                throw new InvalidDataException("Invalid user profile");
+                (profile.Name is { Length: > 0 } name && !DisplayName.IsValid(name))), "Invalid user profile");
         foreach (var (id, result) in data.Results)
-            if (id == Guid.Empty || result?.Players == null || result.ScoreA < 0 || result.ScoreB < 0 ||
-                result.Players.Any(p => p == null || !ids.Contains(p.Player) || p.Kills < 0 || p.Deaths < 0))
-                throw new InvalidDataException("Invalid match result");
+            Guard.Data(!(id == Guid.Empty || result?.Players == null || result.ScoreA < 0 || result.ScoreB < 0 ||
+                result.Players.Any(p => p == null || !ids.Contains(p.Player) || p.Kills < 0 || p.Deaths < 0)), "Invalid match result");
     }
 
     public Profile? Find(string tokenHash) => _data.Users.GetValueOrDefault(tokenHash);
@@ -154,7 +151,7 @@ public sealed class JsonUsers(string directory, int recentResults = ServerOption
                 else
                     users[key] = RetainedProfile(profile, results);
             }
-            if (scores.Count != 0) throw new InvalidDataException("Unknown player");
+            Guard.Data(!(scores.Count != 0), "Unknown player");
             Commit(_data with { Users = users, Results = results, PendingCleanup = new(_data.PendingCleanup ?? []) { game } });
         }
     }

@@ -15,7 +15,7 @@ public static class MatchRulesValidator
         ArgumentOutOfRangeException.ThrowIfNegative(rules.CollisionDamage.GetValueOrDefault(), nameof(rules.CollisionDamage));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rules.MeteorInterval);
         ArgumentOutOfRangeException.ThrowIfNegative(rules.MeteorRadius);
-        if (!Enum.IsDefined(rules.MeteorShape)) throw new ArgumentOutOfRangeException(nameof(rules.MeteorShape));
+        Guard.Range(Enum.IsDefined(rules.MeteorShape), nameof(rules.MeteorShape));
         ArgumentOutOfRangeException.ThrowIfNegative(rules.SpawnInset);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(rules.SpawnInset, rules.Width / 2);
         ValidateResources(rules);
@@ -32,15 +32,10 @@ public static class MatchRulesValidator
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rules.FuelPerMove);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(rules.AmmoPerShot, rules.MaxAmmo);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(rules.FuelPerMove, rules.MaxFuel);
-        if (!(rules.InitialHullFraction <= 1 && rules.MaxHull * rules.InitialHullFraction >= 1))
-            throw new ArgumentOutOfRangeException(nameof(rules.InitialHullFraction));
-        Fraction(rules.InitialFuelFraction, nameof(rules.InitialFuelFraction));
-        Fraction(rules.InitialAmmoFraction, nameof(rules.InitialAmmoFraction));
-
-        static void Fraction(double value, string name)
-        {
-            if (!(value >= 0 && value <= 1)) throw new ArgumentOutOfRangeException(name);
-        }
+        Guard.Range(rules.InitialHullFraction <= 1 && rules.MaxHull * rules.InitialHullFraction >= 1,
+            nameof(rules.InitialHullFraction));
+        Guard.Range(rules.InitialFuelFraction is >= 0 and <= 1, nameof(rules.InitialFuelFraction));
+        Guard.Range(rules.InitialAmmoFraction is >= 0 and <= 1, nameof(rules.InitialAmmoFraction));
     }
 
     private static void ValidateLimits(MatchRules rules)
@@ -62,7 +57,7 @@ public static class MatchRulesValidator
     {
         Speed(rules.ShipSpeed, nameof(rules.ShipSpeed));
         Speed(rules.TorpedoSpeed, nameof(rules.TorpedoSpeed));
-        if (!(rules.TurnDegrees > 0 && rules.TurnDegrees <= 360)) throw new ArgumentOutOfRangeException(nameof(rules.TurnDegrees));
+        Guard.Range(rules.TurnDegrees is > 0 and <= 360, nameof(rules.TurnDegrees));
         Radius(rules.ShipRadius, nameof(rules.ShipRadius));
         Radius(rules.ObstacleRadius, nameof(rules.ObstacleRadius));
         Finite(rules.TeamAInitialHeadingDegrees, nameof(rules.TeamAInitialHeadingDegrees));
@@ -80,23 +75,17 @@ public static class MatchRulesValidator
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value, name);
         }
 
-        static void Finite(double value, string name)
-        {
-            if (!double.IsFinite(value)) throw new ArgumentOutOfRangeException(name);
-        }
+        static void Finite(double value, string name) => Guard.Range(double.IsFinite(value), name);
     }
 
     private static void ValidateSpawns(MatchRules rules)
     {
-        if ((rules.TeamASpawnPoints is null) != (rules.TeamBSpawnPoints is null))
-            throw new ArgumentException("Точки появления должны быть заданы для обеих команд.");
-        if (rules.TeamASpawnPoints is not null && rules.TeamBSpawnPoints is not null)
-        {
-            var points = rules.TeamASpawnPoints.Concat(rules.TeamBSpawnPoints).ToArray();
-            if (rules.TeamASpawnPoints.Count != rules.TeamSize || rules.TeamBSpawnPoints.Count != rules.TeamSize ||
-                points.Any(p => p.IsOutside(rules.Width, rules.Height)) ||
-                points.Distinct().Count() != points.Length)
-                throw new ArgumentException("Некорректные точки появления.");
-        }
+        IReadOnlyList<Cell>?[] byTeam = [rules.TeamASpawnPoints, rules.TeamBSpawnPoints];
+        var specified = byTeam.OfType<IReadOnlyList<Cell>>().ToArray();
+        Guard.Argument(specified.Length != 1, "Точки появления должны быть заданы для обеих команд.");
+        var points = specified.SelectMany(team => team).ToArray();
+        Guard.Argument(specified.All(team => team.Count == rules.TeamSize) &&
+            points.All(point => point.IsOnMap(rules.Width, rules.Height)) &&
+            points.Distinct().Count() == points.Length, "Некорректные точки появления.");
     }
 }

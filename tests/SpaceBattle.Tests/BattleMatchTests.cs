@@ -56,6 +56,17 @@ public class BattleMatchTests
     }
 
     [Fact]
+    public void ShotWithoutAmmoIsRejectedBeforeCheckingHeading()
+    {
+        var game = New(Rules with { InitialAmmoFraction = 0, TeamAInitialHeadingDegrees = 45 });
+
+        Act(game, "A", PlayerAction.Fire);
+
+        Assert.Equal("no-ammo", game.LastRefusal("A"));
+        Assert.Equal(0, game.TorpedoCount);
+    }
+
+    [Fact]
     public void BoundaryPreventsMovementWithoutSpendingFuel()
     {
         var game = New();

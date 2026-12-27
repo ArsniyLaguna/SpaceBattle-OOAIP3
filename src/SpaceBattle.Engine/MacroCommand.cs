@@ -9,8 +9,7 @@ public sealed class MacroCommand : ICommand
     {
         ArgumentNullException.ThrowIfNull(steps);
         _steps = steps.ToArray();
-        if (Array.Exists(_steps, step => step is null))
-            throw new ArgumentException("Команда не может быть пустой.", nameof(steps));
+        Guard.Argument(Array.TrueForAll(_steps, step => step is not null), "Команда не может быть пустой.", nameof(steps));
     }
 
     public void Execute()

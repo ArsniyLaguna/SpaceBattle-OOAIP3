@@ -11,9 +11,8 @@ internal sealed class OrderProcessor(MatchWorld world, MatchActionFactory action
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(player);
         var ship = world.FindShip(player);
-        if (!Enum.IsDefined(action)) throw new ArgumentOutOfRangeException(nameof(action));
-        if (!_submitted.Add(player))
-            throw new InvalidOperationException("Достигнут лимит команд игрока на такт.");
+        Guard.Range(Enum.IsDefined(action), nameof(action));
+        Guard.State(_submitted.Add(player), "Достигнут лимит команд игрока на такт.");
         _orders.Add((ship, action));
     }
 

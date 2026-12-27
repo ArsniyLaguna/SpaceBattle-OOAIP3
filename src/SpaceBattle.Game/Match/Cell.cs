@@ -8,8 +8,13 @@ public readonly record struct Cell([property: JsonRequired] double X, [property:
     private const int Precision = 12;
     internal static readonly double Resolution = Math.Pow(10, -Precision);
 
-    internal bool IsOutside(int width, int height) =>
-        !double.IsFinite(X) || !double.IsFinite(Y) || X < 0 || Y < 0 || X > width - 1 || Y > height - 1;
+    public bool IsOnMap(int width, int height) =>
+        IsOnAxis(X, width) && IsOnAxis(Y, height);
+
+    internal bool IsOutside(int width, int height) => !IsOnMap(width, height);
+
+    private static bool IsOnAxis(double coordinate, int size) =>
+        coordinate >= 0 && coordinate <= size - 1;
 
     public static Cell Velocity(double degrees, double distance)
     {

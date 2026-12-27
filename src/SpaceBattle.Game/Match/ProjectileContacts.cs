@@ -36,18 +36,13 @@ internal sealed class ProjectileContacts(MatchWorld world, IDamageService damage
         var obstacle = world.Map.FirstObstacle(start, end, 0);
         var limit = firstHit ?? double.PositiveInfinity;
         if (boundary <= limit || obstacle <= limit) return true;
-        if (firstHit.HasValue)
-        {
-            // Набор попаданий фиксируется до возрождений, чтобы все корабли на одном
-            // расстоянии получили урон. Для сравнения долей учитываем длину отрезка.
-            foreach (var target in targets.Where(target =>
-                Math.Abs(target.Hit!.Value - firstHit.Value) * world.Rules.TorpedoSpeed <= SimultaneousContactDistanceTolerance))
-            {
-                if (target.Ship.Team != torpedo.Owner.Team)
-                    damage.Apply(target.Ship, world.Rules.TorpedoDamage, torpedo.Owner);
-            }
-            return true;
-        }
-        return world.Map.Boundary(end);
+        // Первый контакт учитывает и союзников. Урон получают только противники
+        // из заранее зафиксированной группы одновременных попаданий.
+        var enemiesHit = targets.Where(target => target.Ship.Team != torpedo.Owner.Team &&
+            Math.Abs(target.Hit!.Value - limit) * world.Rules.TorpedoSpeed <= SimultaneousContactDistanceTolerance);
+        foreach (var target in enemiesHit)
+            damage.Apply(target.Ship, world.Rules.TorpedoDamage, torpedo.Owner);
+
+        return firstHit.HasValue || world.Map.Boundary(end);
     }
 }

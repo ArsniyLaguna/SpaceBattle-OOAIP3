@@ -41,8 +41,7 @@ internal sealed class GameManager(CommandProcessor main, IUserRepository users, 
 
     private void CheckAvailable(Guid id, IEnumerable<string> players)
     {
-        if (_stop.IsCancellationRequested || _loops.ContainsKey(id) || players.Any(_playing.ContainsKey))
-            throw new InvalidOperationException("Conflicting session");
+        Guard.State(!(_stop.IsCancellationRequested || _loops.ContainsKey(id) || players.Any(_playing.ContainsKey)), "Conflicting session");
     }
 
     private void Attach(GameSession game, Func<Task> run)

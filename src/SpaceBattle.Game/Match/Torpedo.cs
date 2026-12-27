@@ -15,8 +15,7 @@ internal sealed class Torpedo
 
     internal Torpedo(MatchWorld world, SavedProjectile state)
     {
-        if (world.Map.Outside(state.Position) || !double.IsFinite(state.HeadingDegrees))
-            throw new InvalidDataException("Некорректная позиция торпеды.");
+        Guard.Data(!(world.Map.Outside(state.Position) || !double.IsFinite(state.HeadingDegrees)), "Некорректная позиция торпеды.");
         Owner = world.FindShip(state.Owner);
         Position = state.Position;
         HeadingDegrees = state.HeadingDegrees;

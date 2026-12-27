@@ -18,7 +18,7 @@ internal static class SpecificationValidator
             var entry = RequireNode<JsonObject>(node, "Этап должен быть объектом.");
             ValidateProperties(entry, "name", "when");
             var name = ReadString(entry, "name");
-            if (!IsIdentifier(name) || !names.Add(name!)) throw new InvalidDataException("Некорректное или повторное имя этапа.");
+            Require(IsIdentifier(name) && names.Add(name!), "Некорректное или повторное имя этапа.");
             stages.Add(new RuleStageSpec(name!, ReadOptionalString(entry, "when")));
         }
         return stages.AsReadOnly();
@@ -39,18 +39,16 @@ internal static class SpecificationValidator
             var entry = RequireNode<JsonObject>(node, "Действие должно быть объектом.");
             ValidateProperties(entry, "name", "code", "role", "method", "adapterParams", "effects");
             var action = ReadString(entry, "name");
-            if (entry["code"] is not JsonValue codeValue || !codeValue.TryGetValue<int>(out var code) || code < 0 || !codes.Add(code))
-                throw new InvalidDataException("Код действия должен быть уникальным неотрицательным целым числом.");
+            const string invalidCode = "Код действия должен быть уникальным неотрицательным целым числом.";
+            var codeValue = RequireNode<JsonValue>(entry["code"], invalidCode);
+            Require(codeValue.TryGetValue<int>(out var code) && code >= 0 && codes.Add(code), invalidCode);
             var role = ReadString(entry, "role");
             var method = ReadString(entry, "method");
             var adapterParams = ReadString(entry, "adapterParams");
-            if (!IsIdentifier(action) || !IsIdentifier(role) || !IsIdentifier(method))
-                throw new InvalidDataException("Действие, роль и метод должны быть идентификаторами.");
-            if (string.IsNullOrWhiteSpace(adapterParams))
-                throw new InvalidDataException($"У действия '{action}' не заданы параметры адаптера.");
+            Require(AreIdentifiers(action, role, method), "Действие, роль и метод должны быть идентификаторами.");
+            Require(!string.IsNullOrWhiteSpace(adapterParams), $"У действия '{action}' не заданы параметры адаптера.");
             var parameters = ReadAdapterParameters(adapterParams, argument);
-            if (!names.Add(action!))
-                throw new InvalidDataException($"Действие '{action}' указано дважды.");
+            Require(names.Add(action!), $"Действие '{action}' указано дважды.");
             var effects = EffectValidator.Read(entry, action!, parameters.Select(parameter => parameter.Name).ToArray());
             result.Add(new ActionSpec(action!, code, role!, method!, argument, adapterParams, parameters, effects));
         }
@@ -60,16 +58,15 @@ internal static class SpecificationValidator
     private static AdapterParameter ParseParameter(string declaration)
     {
         var tokens = declaration.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        if (tokens.Length != 2 || !tokens.All(IsIdentifier))
-            throw new InvalidDataException("Некорректная декларация параметра.");
+        Require(tokens.Length == 2 && tokens.All(IsIdentifier), "Некорректная декларация параметра.");
         return new(tokens[0], tokens[1]);
     }
 
     private static IReadOnlyList<AdapterParameter> ReadAdapterParameters(string declarations, AdapterParameter argument)
     {
         var parameters = declarations.Split(',').Select(ParseParameter).ToArray();
-        if (parameters.DistinctBy(p => p.Name).Count() != parameters.Length || !parameters.Contains(argument))
-            throw new InvalidDataException("Ожидается один входной аргумент и уникальные имена параметров.");
+        Require(parameters.DistinctBy(p => p.Name).Count() == parameters.Length && parameters.Contains(argument),
+            "Ожидается один входной аргумент и уникальные имена параметров.");
         return parameters;
     }
 }

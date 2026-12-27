@@ -5,8 +5,19 @@ namespace SpaceBattle.Game.Generated;
 
 internal static class MatchPipeline
 {
+    private static readonly Action<MatchTickContext>[] Steps =
+    [
+        {{ScheduledSteps}}
+    ];
+
     public static void Run(MatchTickContext tick)
     {
-        {{Steps}}
+        foreach (var step in Steps) step(tick);
     }
+
+    private static Action<MatchTickContext> When(
+        Func<MatchTickContext, bool> condition, Action<MatchTickContext> run) => tick =>
+    {
+        if (condition(tick)) run(tick);
+    };
 }

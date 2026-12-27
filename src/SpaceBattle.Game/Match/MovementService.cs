@@ -9,14 +9,17 @@ internal interface IProjectileContacts
 internal sealed class MovementService(MatchWorld world, IDamageService damageService, IProjectileContacts projectiles)
 {
     private readonly record struct Contact(double? Fraction, Action Apply);
+    private static readonly OrderedChecks<(MatchShip Ship, Cell Next, MatchRules Rules), string> MoveChecks = new(
+        (static move => move.Next == move.Ship.Position, "no-displacement"),
+        (static move => !move.Rules.HasFuelForMove(move.Ship.Fuel), "no-fuel"));
 
     public void Move(MatchShip ship)
     {
         var start = ship.Position;
         var velocity = Cell.Velocity(ship.HeadingDegrees, world.Rules.ShipSpeed);
         var next = start.Add(velocity);
-        if (next == start) { ship.Reject("no-displacement"); return; }
-        if (!world.Rules.HasFuelForMove(ship.Fuel)) { ship.Reject("no-fuel"); return; }
+        var refusal = MoveChecks.FirstFailure((ship, next, world.Rules));
+        if (refusal is not null) { ship.Reject(refusal); return; }
 
         var contact = FirstContact(ship, next, velocity);
         if (projectiles.SurvivesCrossing(ship, next, contact.Fraction)) contact.Apply();

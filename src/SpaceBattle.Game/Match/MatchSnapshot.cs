@@ -9,8 +9,7 @@ public sealed partial class BattleMatch
 {
     public MatchSnapshot Capture()
     {
-        if (_executing || Faulted || _components.Orders.HasOrders)
-            throw new InvalidOperationException("Сохранять можно только на границе тактов.");
+        Guard.State(!(_executing || Faulted || _components.Orders.HasOrders), "Сохранять можно только на границе тактов.");
         var world = _components.World;
         return new(world.Rules, world.Map.Obstacles.ToArray(), Elapsed, world.ScoreA, world.ScoreB,
             Players.ToArray(), _components.Projectiles.Save());

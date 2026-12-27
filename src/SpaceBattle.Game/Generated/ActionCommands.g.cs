@@ -27,7 +27,7 @@ internal static class ActionCommands
 
     private static MatchShip InputArgument(object?[] args)
     {
-        if (args.Length != 1) throw new ArgumentException("Фабрика команды ожидает один аргумент.", nameof(args));
+        Guard.Argument(args.Length == 1, "Фабрика команды ожидает один аргумент.", nameof(args));
         return Scope.Argument<MatchShip>(args, 0);
     }
 }

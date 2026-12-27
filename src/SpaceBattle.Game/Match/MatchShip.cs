@@ -3,6 +3,9 @@ namespace SpaceBattle.Game.Match;
 internal sealed class MatchShip
 {
     private readonly MatchRules _rules;
+    private static readonly OrderedChecks<MatchShip, string> FireChecks = new(
+        (static ship => !ship._rules.HasAmmoForShot(ship.Ammo), "no-ammo"),
+        (static ship => !ship._rules.IsAxisAligned(ship.HeadingDegrees), "heading"));
     public MatchShip(string player, int team, Cell spawn, MatchRules rules)
     {
         Player = player; Team = team; Spawn = spawn; _rules = rules;
@@ -32,11 +35,10 @@ internal sealed class MatchShip
     public PlayerState State() => new(Player, Team, Position, Spawn, HeadingDegrees, Hull, Fuel, Ammo, Kills, Deaths, DeliveryAt, SupplyReadyAt);
     internal void Restore(PlayerState state)
     {
-        if (Player != state.Player || Team != state.Team || Spawn != state.Spawn ||
+        Guard.Data(!(Player != state.Player || Team != state.Team || Spawn != state.Spawn ||
             state.Position.IsOutside(_rules.Width, _rules.Height) || !double.IsFinite(state.HeadingDegrees) ||
             state.Hull <= 0 || state.Hull > _rules.MaxHull || state.Ammo < 0 || state.Ammo > _rules.MaxAmmo ||
-            state.Fuel < 0 || state.Fuel > _rules.MaxFuel || state.Deaths < 0 || state.Kills < 0)
-            throw new InvalidDataException("Некорректное состояние корабля.");
+            state.Fuel < 0 || state.Fuel > _rules.MaxFuel || state.Deaths < 0 || state.Kills < 0), "Некорректное состояние корабля.");
         Position = state.Position;
         HeadingDegrees = state.HeadingDegrees;
         Hull = state.Hull;
@@ -74,8 +76,8 @@ internal sealed class MatchShip
     }
     public bool Fire()
     {
-        if (!_rules.HasAmmoForShot(Ammo)) return Reject("no-ammo");
-        if (!_rules.IsAxisAligned(HeadingDegrees)) return Reject("heading");
+        var refusal = FireChecks.FirstFailure(this);
+        if (refusal is not null) return Reject(refusal);
         Ammo -= _rules.AmmoPerShot;
         return true;
     }
@@ -85,13 +87,11 @@ internal sealed class MatchShip
         DeliveryAt = checked(time + _rules.DeliverySeconds);
         return true;
     }
-    public bool Deliver(int time)
+    internal void CompleteDelivery(int time)
     {
-        if (DeliveryAt is null || time < DeliveryAt) return false;
         Fuel = _rules.MaxFuel;
         Ammo = _rules.MaxAmmo;
         StartCooldown(time);
-        return true;
     }
 
     private void StartCooldown(int time)

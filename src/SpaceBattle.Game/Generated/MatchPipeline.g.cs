@@ -5,13 +5,24 @@ namespace SpaceBattle.Game.Generated;
 
 internal static class MatchPipeline
 {
+    private static readonly Action<MatchTickContext>[] Steps =
+    [
+        static tick => tick.ExecuteOrders(),
+        static tick => tick.AdvanceProjectiles(),
+        static tick => tick.TickClock(),
+        When(static tick => tick.Elapsed % tick.Rules.MeteorInterval == 0, static tick => tick.ApplyMeteor()),
+        static tick => tick.DeliverSupplies(),
+        When(static tick => tick.Elapsed == tick.Rules.Duration, static tick => tick.RecordResult())
+    ];
+
     public static void Run(MatchTickContext tick)
     {
-        tick.ExecuteOrders();
-        tick.AdvanceProjectiles();
-        tick.TickClock();
-        if (tick.Elapsed % tick.Rules.MeteorInterval == 0) tick.ApplyMeteor();
-        tick.DeliverSupplies();
-        if (tick.Elapsed == tick.Rules.Duration) tick.RecordResult();
+        foreach (var step in Steps) step(tick);
     }
+
+    private static Action<MatchTickContext> When(
+        Func<MatchTickContext, bool> condition, Action<MatchTickContext> run) => tick =>
+    {
+        if (condition(tick)) run(tick);
+    };
 }

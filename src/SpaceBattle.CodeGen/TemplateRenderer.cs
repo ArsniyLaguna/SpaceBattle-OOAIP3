@@ -50,10 +50,15 @@ internal static class TemplateRenderer
         EnsureNoPlaceholders(mappingContent, "Mapping");
         result.Add("ActionCommands.g.cs", mappingContent);
 
+        var scheduledSteps = string.Join(",\n        ", stages.Select(stage => stage.When is null
+            ? $"static tick => tick.{stage.Name}()"
+            : $"When(static tick => {stage.When}, static tick => tick.{stage.Name}())"));
         var steps = string.Join("\n        ", stages.Select(stage => stage.When is null
             ? $"tick.{stage.Name}();"
             : $"if ({stage.When}) tick.{stage.Name}();"));
-        var pipeline = pipelineTemplate.Replace("{{Steps}}", steps, StringComparison.Ordinal);
+        var pipeline = pipelineTemplate
+            .Replace("{{ScheduledSteps}}", scheduledSteps, StringComparison.Ordinal)
+            .Replace("{{Steps}}", steps, StringComparison.Ordinal);
         EnsureNoPlaceholders(pipeline, "Pipeline");
         result.Add("MatchPipeline.g.cs", pipeline);
         return result;
@@ -61,8 +66,7 @@ internal static class TemplateRenderer
 
     private static void EnsureNoPlaceholders(string content, string template)
     {
-        if (content.Contains("{{", StringComparison.Ordinal) || content.Contains("}}", StringComparison.Ordinal))
-            throw new InvalidDataException($"Неизвестный заполнитель в {template}.txt.");
+        SpecificationFields.Require(!(content.Contains("{{", StringComparison.Ordinal) || content.Contains("}}", StringComparison.Ordinal)), $"Неизвестный заполнитель в {template}.txt.");
     }
 
     private static string Replace(string template, ActionSpec action, string effectTemplate) => template

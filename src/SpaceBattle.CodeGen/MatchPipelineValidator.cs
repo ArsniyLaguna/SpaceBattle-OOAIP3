@@ -10,7 +10,6 @@ internal static class MatchPipelineValidator
             new("ApplyMeteor", "tick.Elapsed % tick.Rules.MeteorInterval == 0"),
             new("DeliverSupplies", null), new("RecordResult", "tick.Elapsed == tick.Rules.Duration")];
         var actualRequired = stages.Where(stage => required.Any(requiredStage => requiredStage.Name == stage.Name));
-        if (!actualRequired.SequenceEqual(required))
-            throw new InvalidDataException("Обязательные этапы матча должны присутствовать в правильном порядке и с заданными условиями.");
+        SpecificationFields.Require(actualRequired.SequenceEqual(required), "Обязательные этапы матча должны присутствовать в правильном порядке и с заданными условиями.");
     }
 }

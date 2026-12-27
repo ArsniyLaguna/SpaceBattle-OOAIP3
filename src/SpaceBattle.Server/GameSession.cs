@@ -9,6 +9,13 @@ internal sealed class GameSession
     private Intent[] _pending;
     private bool _ready;
     private readonly Dictionary<string, Receipt> _last;
+    private static readonly OrderedChecks<(GameSession Session, Connection Link, Request Request), Failure> AdmissionRules = new(
+        (static input => input.Request.Game != input.Session.Id || input.Request.Tick != input.Session.Elapsed + 1,
+            new("stale-game-or-tick")),
+        (static input => input.Request.Action is not { } action || !Enum.IsDefined(action),
+            new("invalid-action")),
+        (static input => input.Session._pending.Any(order => order.Player == input.Link.Player),
+            new("limit")));
     public Guid Id { get; }
     public string[] Players { get; }
     public int Elapsed => _match.Elapsed;
@@ -37,11 +44,10 @@ internal sealed class GameSession
         _match = match;
         _last = new(last);
         Players = match.Players.Select(p => p.Player).ToArray();
-        var seen = new HashSet<string>();
-        foreach (var order in pending)
-            if (order == null || !Players.Contains(order.Player) || !Enum.IsDefined(order.Action) ||
-                !seen.Add(order.Player) || Result != null)
-                throw new InvalidDataException("Invalid pending order");
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        Guard.Data(pending.Length == 0 || Result is null, "Invalid pending order");
+        Guard.Data(pending.All(order => order is not null && Players.Contains(order.Player) &&
+            Enum.IsDefined(order.Action) && seen.Add(order.Player)), "Invalid pending order");
         _pending = pending;
         _queue = CommandProcessor.Start(capacity);
     }
@@ -79,10 +85,9 @@ internal sealed class GameSession
 
     public Task<object> Act(Connection link, Request request) => Dispatch(link, () =>
     {
-        if (request.Game != Id || request.Tick != Elapsed + 1) return new Failure("stale-game-or-tick");
-        if (request.Action is not {} action || !Enum.IsDefined(action)) return new Failure("invalid-action");
-        if (_pending.Any(order => order.Player == link.Player)) return new Failure("limit");
-        try { Commit([.. _pending, new(link.Player, action)]); }
+        var rejection = AdmissionRules.FirstFailure((this, link, request));
+        if (rejection is not null) return rejection;
+        try { Commit([.. _pending, new(link.Player, request.Action!.Value)]); }
         catch (Exception ex) when (StorageError.IsTransient(ex))
         {
             return new Failure("storage-unavailable");

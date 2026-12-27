@@ -24,8 +24,12 @@ internal sealed class MatchTickContext(
 
     public void DeliverSupplies()
     {
-        foreach (var ship in world.Ships)
-            if (ship.Deliver(Elapsed)) world.Log("supply-delivered", ship);
+        var due = world.Ships.Where(ship => ship.DeliveryAt <= Elapsed);
+        foreach (var ship in due)
+        {
+            ship.CompleteDelivery(Elapsed);
+            world.Log("supply-delivered", ship);
+        }
     }
 
     public void RecordResult()

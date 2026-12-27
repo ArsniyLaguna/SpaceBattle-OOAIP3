@@ -30,7 +30,8 @@ internal sealed class Connections(IUserRepository users, int initialRating)
         var hash = Hash(token);
         var user = users.Find(hash);
         if (user == null) return null;
-        if (_active.Remove(user.Id, out previous)) previous.Close();
+        previous = _active.GetValueOrDefault(user.Id);
+        previous?.Close();
         return _active[user.Id] = new Connection(user.Id, hash);
     }
 

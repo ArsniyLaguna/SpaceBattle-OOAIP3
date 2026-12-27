@@ -14,8 +14,7 @@ namespace SpaceBattle.Server
             var builder = WebApplication.CreateBuilder(args);
             var config = builder.Configuration["configDir"] ?? Path.Combine(AppContext.BaseDirectory, "config");
             var options = SettingsFile.Read<ServerOptions>(Path.Combine(config, "server.json"));
-            if (builder.Configuration["dataDir"] is { } path)
-                options = options with { DataDirectory = path };
+            options = options with { DataDirectory = builder.Configuration["dataDir"] ?? options.DataDirectory };
             var lobbyPath = Path.Combine(config, "lobby.json");
             if (File.Exists(lobbyPath))
                 options = options with { TeamSizes = SettingsFile.Read<LobbyOptions>(lobbyPath).TeamSizes };
@@ -42,14 +41,15 @@ namespace SpaceBattle.Server
             app.MapPost("/register", async (HttpContext http) =>
             {
                 http.Response.Headers.CacheControl = "no-store";
-                string? name;
-                try { name = await RegisterName(http); }
-                catch (Exception ex) when (ex is JsonException or InvalidDataException)
+                try
+                {
+                    var name = await RegisterName(http);
+                    return Results.Ok(new { token = await server.Register(name) });
+                }
+                catch (Exception ex) when (ex is JsonException or InvalidDataException or ArgumentException)
                 {
                     return Results.BadRequest(new Failure("invalid-name"));
                 }
-                try { return Results.Ok(new { token = await server.Register(name) }); }
-                catch (ArgumentException) { return Results.BadRequest(new Failure("invalid-name")); }
                 catch (QueueUnavailableException) { return Results.StatusCode(503); }
             });
             app.MapGet("/play", (HttpContext http) => SocketApi.Handle(http, server, options, app.Lifetime.ApplicationStopping));
