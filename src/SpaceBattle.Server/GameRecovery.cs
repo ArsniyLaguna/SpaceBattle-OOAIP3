@@ -7,7 +7,7 @@ internal sealed class GameRecovery(ICheckpoints store, IUserRepository users, Ga
     private readonly Dictionary<string, Guid> _waiting = new();
     private readonly HashSet<Guid> _unknown = [];
 
-    internal Guid? Pending(string player) => _waiting.TryGetValue(player, out var id) ? id : null;
+    internal Guid? Pending(string player) => _waiting.FindId(player);
     internal bool Reserved(string player) => _unknown.Count > 0 || _waiting.ContainsKey(player);
 
     internal async Task Stop()

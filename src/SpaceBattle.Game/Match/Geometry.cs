@@ -16,6 +16,8 @@ public static class Geometry
         var discriminant = b * b - 4 * a * c;
         var hit = (-b - Math.Sqrt(discriminant)) / (2 * a);
         // Отрицательный дискриминант даёт NaN, который не проходит проверку отрезка.
-        return hit is >= 0 and <= 1 ? hit : null;
+        return OnSegment(hit);
     }
+
+    internal static double? OnSegment(double fraction) => fraction is >= 0 and <= 1 ? fraction : null;
 }

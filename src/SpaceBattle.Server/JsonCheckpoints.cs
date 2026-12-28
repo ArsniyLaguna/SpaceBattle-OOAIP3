@@ -118,12 +118,9 @@ public sealed class JsonCheckpoints : ICheckpoints
         return new[] { Slot(id, 0), Slot(id, 1), Replica(id) }
             .Select(ReadLegacy).OfType<LegacyCopy>().MaxBy(copy => copy.Elapsed);
 
-        LegacyCopy? ReadLegacy(string path)
-        {
-            var envelope = ReadAvailableEnvelope(path);
-            return envelope is not null && Decode(id, envelope, null) is { } saved
-                ? new LegacyCopy(envelope, saved.State.Elapsed) : null;
-        }
+        LegacyCopy? ReadLegacy(string path) =>
+            Decode(id, ReadAvailableEnvelope(path), null,
+                static (entry, saved) => new LegacyCopy(entry, saved.State.Elapsed));
     }
 
     private static bool Exists(string path)
@@ -165,24 +162,23 @@ public sealed class JsonCheckpoints : ICheckpoints
         catch (DirectoryNotFoundException) { return null; }
     }
 
-    private static Checkpoint? Read(Guid id, string path, int? parity, string? digest = null)
-    {
-        var entry = ReadEnvelope(path, digest);
-        return entry is null ? null : Decode(id, entry, parity);
-    }
+    private static Checkpoint? Read(Guid id, string path, int? parity, string? digest = null) =>
+        Decode(id, ReadEnvelope(path, digest), parity, static (_, saved) => saved);
 
-    private static Checkpoint? Decode(Guid id, Envelope entry, int? parity)
+    // При миграции нужен исходный конверт, при восстановлении — сам снимок.
+    private static T? Decode<T>(Guid id, Envelope? entry, int? parity,
+        Func<Envelope, Checkpoint, T> select) where T : class
     {
         try
         {
-            var checkpoint = entry.Version switch
+            var checkpoint = entry is null ? null : entry.Version switch
             {
                 1 => LegacyReplay.Import(entry.Payload),
                 2 => JsonSerializer.Deserialize<Checkpoint>(entry.Payload),
                 _ => throw new NotSupportedException($"Unsupported checkpoint version {entry.Version}")
             };
             return checkpoint is { State: not null, Last: not null } && checkpoint.Id == id &&
-                (parity is null || checkpoint.State.Elapsed % 2 == parity) ? checkpoint : null;
+                (parity is null || checkpoint.State.Elapsed % 2 == parity) ? select(entry!, checkpoint) : null;
         }
         catch (Exception ex) when (ex is JsonException or InvalidDataException or ArgumentException
             or InvalidOperationException or KeyNotFoundException or NullReferenceException or OverflowException)

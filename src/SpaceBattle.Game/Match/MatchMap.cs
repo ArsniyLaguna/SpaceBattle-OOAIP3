@@ -26,9 +26,8 @@ internal sealed class MatchMap
     private static double? AxisContact(double from, double to, double maximum)
     {
         var displacement = to - from;
-        var edge = displacement < 0 ? 0 : maximum;
-        var fraction = (edge - from) / displacement;
-        // На неподвижной оси доля бесконечна или NaN.
-        return fraction is >= 0 and <= 1 ? fraction : null;
+        // Изнутри карты выход соответствует большей из двух долей до краёв.
+        // При нулевом смещении обе границы дают бесконечность или NaN.
+        return Geometry.OnSegment(Math.Max(-from / displacement, (maximum - from) / displacement));
     }
 }

@@ -18,8 +18,11 @@ internal static class SpecificationFields
     internal static T RequireNode<T>(JsonNode? node, string error) where T : JsonNode =>
         node as T ?? throw new InvalidDataException(error);
 
-    internal static JsonArray RequireNonEmptyArray(JsonNode? node, string error) =>
-        node is JsonArray { Count: > 0 } list ? list : throw new InvalidDataException(error);
+    internal static JsonArray RequireNonEmptyArray(JsonNode? node, string error)
+    {
+        Require(node is JsonArray { Count: > 0 }, error);
+        return (JsonArray)node;
+    }
 
     internal static string? ReadString(JsonObject entry, string property)
     {

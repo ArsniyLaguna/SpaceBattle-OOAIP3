@@ -11,7 +11,7 @@ internal sealed class MatchLogger(TextWriter output)
 
     public void Finish(MatchResult result)
     {
-        var winner = result.Winner switch { null => "ничья", 0 => "A", _ => "B" };
+        var winner = result.SelectOutcome("A", "B", "ничья");
         foreach (var player in result.Players)
             output.WriteLine($"{player.Player} | убийства {player.Kills} | смерти {player.Deaths}");
         output.WriteLine($"Итог: A {result.ScoreA} : {result.ScoreB} B; победитель: {winner}");

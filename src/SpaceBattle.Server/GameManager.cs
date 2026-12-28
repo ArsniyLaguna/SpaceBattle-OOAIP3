@@ -12,7 +12,7 @@ internal sealed class GameManager(CommandProcessor main, IUserRepository users, 
         lifetime?.ApplicationStopping ?? CancellationToken.None);
 
     internal GameSession? Current(string player) => _playing.GetValueOrDefault(player);
-    internal Guid? Aborted(string player) => _aborted.TryGetValue(player, out var game) ? game : null;
+    internal Guid? Aborted(string player) => _aborted.FindId(player);
 
     internal Task<bool> Start(NewGame game)
     {

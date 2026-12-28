@@ -43,13 +43,7 @@ public static class DemoCli
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
             or InvalidDataException or JsonException or InvalidOperationException or KeyNotFoundException or NotSupportedException)
         {
-            var detail = ex switch
-            {
-                FileNotFoundException missing => $"Файл не найден: {missing.FileName}",
-                ArgumentOutOfRangeException range => $"Недопустимое значение параметра {range.ParamName}. {range.Message}",
-                _ => ex.Message
-            };
-            error.WriteLine($"Не удалось {operation}. {detail}");
+            error.WriteLine($"Не удалось {operation}. {ex.Message}");
             return 1;
         }
     }

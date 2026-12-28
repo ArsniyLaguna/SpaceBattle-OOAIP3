@@ -23,7 +23,7 @@ public static class Guard
     public static void Io([DoesNotReturnIf(false)] bool valid, string message) =>
         Require(valid, message, static text => new IOException(text));
 
-    private static void Require<T>([DoesNotReturnIf(false)] bool valid, T details, Func<T, Exception> error)
+    internal static void Require<T>([DoesNotReturnIf(false)] bool valid, T details, Func<T, Exception> error)
     {
         if (!valid) throw error(details);
     }

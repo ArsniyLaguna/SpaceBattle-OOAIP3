@@ -18,10 +18,11 @@ internal sealed class MovementService(MatchWorld world, IDamageService damageSer
         var start = ship.Position;
         var velocity = Cell.Velocity(ship.HeadingDegrees, world.Rules.ShipSpeed);
         var next = start.Add(velocity);
-        if (!ship.TryStart(MoveChecks.FirstFailure((ship, next, world.Rules)))) return;
-
-        var contact = FirstContact(ship, next, velocity);
-        if (projectiles.SurvivesCrossing(ship, next, contact.Fraction)) contact.Apply();
+        ship.Perform(MoveChecks.FirstFailure((ship, next, world.Rules)), () =>
+        {
+            var contact = FirstContact(ship, next, velocity);
+            if (projectiles.SurvivesCrossing(ship, next, contact.Fraction)) contact.Apply();
+        });
     }
 
     private Contact FirstContact(MatchShip ship, Cell end, Cell velocity)

@@ -37,14 +37,14 @@ internal sealed class MatchWorld
         _scores[opponent] = checked(_scores[opponent] + Rules.ScorePerDeath);
     }
 
-    public void AddShip(string player, int team, Cell spawn)
+    public void AddShip(string player, int team, Cell spawn, double heading)
     {
         static double DistanceSquared(Cell a, Cell b) => (a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y);
         var obstacleDistance = Rules.ShipRadius + Rules.ObstacleRadius;
         Guard.Argument(!(Map.Obstacles.Any(obstacle => DistanceSquared(obstacle, spawn) <= obstacleDistance * obstacleDistance)), "Препятствие пересекает место появления корабля.");
         var shipDistance = 2 * Rules.ShipRadius;
         Guard.Argument(!(Ships.Any(ship => DistanceSquared(ship.Position, spawn) <= shipDistance * shipDistance)), "Начальные позиции кораблей пересекаются.");
-        _ships.Add(player, new MatchShip(player, team, spawn, Rules));
+        _ships.Add(player, new MatchShip(player, team, spawn, heading, Rules));
     }
     public void Log(string kind, MatchShip? ship, Cell at) => _events.Add(new GameEvent(Elapsed, kind, ship?.Player, at));
     public void Log(string kind, MatchShip ship) => Log(kind, ship, ship.Position);

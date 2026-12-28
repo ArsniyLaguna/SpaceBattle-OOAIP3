@@ -11,6 +11,19 @@ namespace SpaceBattle.Tests;
 
 public sealed partial class ServerTests : IDisposable
 {
+    [Theory]
+    [InlineData(2, 1, 0, 15)]
+    [InlineData(1, 2, 1, -15)]
+    [InlineData(3, 3, null, 0)]
+    public void WinnerAndRatingAgreeForBothTeams(int a, int b, int? winner, int changeA)
+    {
+        var result = new MatchResult(a, b, [new("B", 1, 0, 0), new("A", 0, 0, 0)]);
+        Assert.Equal(winner, result.Winner);
+        var changes = Rating.Changes(result, 15);
+        Assert.Equal(changeA, changes["A"]);
+        Assert.Equal(-changeA, changes["B"]);
+    }
+
     private static string CommittedSlot(string folder, Guid id)
     {
         using var marker = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, $"{id}.commit.json")));

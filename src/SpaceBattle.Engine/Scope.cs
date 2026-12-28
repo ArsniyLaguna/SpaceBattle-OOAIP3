@@ -47,7 +47,9 @@ public sealed class Scope(Scope? parent = null)
         ArgumentNullException.ThrowIfNull(args);
         var resolve = Find(name) ?? throw new KeyNotFoundException($"Зависимость '{name}' не найдена.");
         var value = resolve(this, args);
-        return value is T typed ? typed : throw new InvalidOperationException($"Зависимость '{name}' имеет другой тип.");
+        Guard.Require(value is T, name, static key =>
+            new InvalidOperationException($"Зависимость '{key}' имеет другой тип."));
+        return (T)value;
     }
 
     private Func<Scope, object?[], object?>? Find(string name) =>
@@ -57,8 +59,8 @@ public sealed class Scope(Scope? parent = null)
     public static T Argument<T>(object?[] args, int index)
     {
         ArgumentNullException.ThrowIfNull(args);
-        if ((uint)index < (uint)args.Length && args[index] is T value)
-            return value;
-        throw new ArgumentException($"Аргумент {index} должен иметь тип {typeof(T).Name}.", nameof(args));
+        Guard.Require((uint)index < (uint)args.Length && args[index] is T, index, static position =>
+            new ArgumentException($"Аргумент {position} должен иметь тип {typeof(T).Name}.", nameof(args)));
+        return (T)args[index]!;
     }
 }

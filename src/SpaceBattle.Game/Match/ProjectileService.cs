@@ -20,13 +20,13 @@ internal sealed class ProjectileService
     public int TorpedoCount => _torpedoes.Count;
     public IReadOnlyList<TorpedoState> Snapshot() =>
         _torpedoes.Select(torpedo => new TorpedoState(torpedo.Owner.Player, torpedo.Position, torpedo.HeadingDegrees)).ToList().AsReadOnly();
-    public void Fire(MatchShip ship)
+    public void Fire(MatchShip ship) => ship.Fire(() =>
     {
-        if (!ship.Fire()) return;
         if (!_world.Map.Boundary(ship.Position))
             _torpedoes.Add(new Torpedo(ship, _world.Ships, _world.Rules.ShipRadius));
         _world.Log("fire", ship);
-    }
+    });
+
     public void Advance() => _torpedoes.RemoveAll(AdvanceOne);
 
     private bool AdvanceOne(Torpedo torpedo)

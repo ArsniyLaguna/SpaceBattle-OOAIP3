@@ -10,7 +10,7 @@ internal sealed class Rooms
     }
     private readonly Dictionary<Guid, Room> _rooms = [];
     private readonly Dictionary<string, Guid> _waiting = [];
-    internal Guid? Current(string player) => _waiting.TryGetValue(player, out var id) ? id : null;
+    internal Guid? Current(string player) => _waiting.FindId(player);
     internal bool Contains(string player) => _waiting.ContainsKey(player);
     internal RoomInfo[] List() => _rooms.Select(p => new RoomInfo(p.Key, p.Value.Players.Count, p.Value.Settings)).ToArray();
 

@@ -6,9 +6,12 @@ internal sealed class MatchShip
     private static readonly OrderedChecks<MatchShip, string> FireChecks = new(
         (static ship => !ship._rules.HasAmmoForShot(ship.Ammo), "no-ammo"),
         (static ship => !ship._rules.IsAxisAligned(ship.HeadingDegrees), "heading"));
-    public MatchShip(string player, int team, Cell spawn, MatchRules rules)
+    private readonly double _initialHeading;
+
+    public MatchShip(string player, int team, Cell spawn, double heading, MatchRules rules)
     {
         Player = player; Team = team; Spawn = spawn; _rules = rules;
+        _initialHeading = (heading % 360 + 360) % 360;
         Respawn();
     }
     public string Player { get; }
@@ -76,25 +79,26 @@ internal sealed class MatchShip
         ArgumentOutOfRangeException.ThrowIfLessThan(Fuel, _rules.FuelPerMove);
         Fuel -= _rules.FuelPerMove;
     }
-    internal bool TryStart(string? refusal)
+    // Отказ и все последствия успешного приказа обрабатываются вместе.
+    internal void Perform(string? refusal, Action execute)
     {
         Refusal = refusal;
-        return refusal is null;
+        if (refusal is null) execute();
     }
 
-    public bool Fire()
+    public void Fire(Action launch) => Perform(FireChecks.FirstFailure(this), () =>
     {
-        if (!TryStart(FireChecks.FirstFailure(this))) return false;
         Ammo -= _rules.AmmoPerShot;
-        return true;
-    }
+        launch();
+    });
 
-    public bool RequestSupply(int time)
-    {
-        if (!TryStart(MatchRules.SupplyRefusal(DeliveryAt, SupplyReadyAt, time))) return false;
-        DeliveryAt = checked(time + _rules.DeliverySeconds);
-        return true;
-    }
+    public void RequestSupply(MatchWorld world) =>
+        Perform(MatchRules.SupplyRefusal(DeliveryAt, SupplyReadyAt, world.Elapsed), () =>
+        {
+            DeliveryAt = checked(world.Elapsed + _rules.DeliverySeconds);
+            world.Log("supply-requested", this);
+        });
+
     internal void CompleteDelivery(int time)
     {
         Fuel = _rules.MaxFuel;
@@ -118,7 +122,7 @@ internal sealed class MatchShip
     public void Respawn()
     {
         Position = Spawn;
-        HeadingDegrees = ((Team == 0 ? _rules.TeamAInitialHeadingDegrees : _rules.TeamBInitialHeadingDegrees) % 360 + 360) % 360;
+        HeadingDegrees = _initialHeading;
         Hull = (int)Math.Floor(_rules.MaxHull * _rules.InitialHullFraction);
         Fuel = (int)Math.Floor(_rules.MaxFuel * _rules.InitialFuelFraction);
         Ammo = (int)Math.Floor(_rules.MaxAmmo * _rules.InitialAmmoFraction);
