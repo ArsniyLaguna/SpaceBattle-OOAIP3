@@ -43,40 +43,45 @@ public sealed class JsonCheckpoints : ICheckpoints
 
     public void Save(Checkpoint checkpoint)
     {
-        if (!Exists(Roster(checkpoint.Id)))
-            AtomicJson.Write(Roster(checkpoint.Id), checkpoint.State.Players.Select(p => p.Player).ToArray());
+        EnsureRoster(checkpoint);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(checkpoint);
         var envelope = new Envelope(2, bytes, Convert.ToHexString(SHA256.HashData(bytes)));
         var manifestPath = Manifest(checkpoint.Id);
-        var committed = ReadCommit(manifestPath);
-        var target = checkpoint.State.Elapsed % 2;
-        if (committed is { Digest.Length: > 0 })
-        {
-            var slot = Slot(checkpoint.Id, committed.Slot);
-            if (ReadAvailableEnvelope(slot, committed.Digest) is null)
-            {
-                var replica = ReadAvailableEnvelope(Replica(checkpoint.Id), committed.Digest)
-                    ?? throw new InvalidDataException("No readable committed checkpoint copy");
-                // Восстанавливаем подтверждённый слот до замены реплики.
-                AtomicJson.Write(slot, replica);
-            }
-            target = 1 - committed.Slot;
-        }
-        else if (committed is null)
-        {
-            // До замены данных закрепляем лучшую копию старого формата.
-            var old = FindLegacy(checkpoint.Id);
-            if (old is not null)
-            {
-                AtomicJson.Write(Slot(checkpoint.Id, 0), old.Envelope);
-                target = 1;
-            }
-            AtomicJson.Write(manifestPath, new Commit(1, 0, old?.Envelope.Digest ?? string.Empty));
-        }
+        var initial = checkpoint.State.Elapsed % 2;
+        var target = ReadCommit(manifestPath,
+            committed => NextSlot(checkpoint.Id, committed, initial),
+            () => Migrate(checkpoint.Id, initial));
         AtomicJson.Write(Slot(checkpoint.Id, target), envelope);
         AtomicJson.Write(Replica(checkpoint.Id), envelope);
         // The manifest is the commit point; no fallible IO follows it.
         AtomicJson.Write(manifestPath, new Commit(1, target, envelope.Digest));
+    }
+
+    private int NextSlot(Guid id, Commit committed, int initial)
+    {
+        if (committed.Digest.Length == 0) return initial;
+        var slot = Slot(id, committed.Slot);
+        if (ReadAvailableEnvelope(slot, committed.Digest) is null)
+        {
+            var replica = ReadAvailableEnvelope(Replica(id), committed.Digest)
+                ?? throw new InvalidDataException("No readable committed checkpoint copy");
+            // Восстанавливаем подтверждённый слот до замены реплики.
+            AtomicJson.Write(slot, replica);
+        }
+        return 1 - committed.Slot;
+    }
+
+    private int Migrate(Guid id, int initial)
+    {
+        // До замены данных закрепляем лучшую копию старого формата.
+        var old = FindLegacy(id);
+        if (old is not null)
+        {
+            AtomicJson.Write(Slot(id, 0), old.Envelope);
+            initial = 1;
+        }
+        AtomicJson.Write(Manifest(id), new Commit(1, 0, old?.Envelope.Digest ?? string.Empty));
+        return initial;
     }
 
     public IEnumerable<Guid> Ids() => Directory.EnumerateFiles(_directory, "*.json")
@@ -85,30 +90,34 @@ public sealed class JsonCheckpoints : ICheckpoints
 
     public IEnumerable<Checkpoint> Candidates(Guid id)
     {
-        Commit? commit;
-        try { commit = ReadCommit(Manifest(id)); }
+        IEnumerable<Checkpoint> copies;
+        try { copies = ReadCommit(Manifest(id), commit => Confirmed(id, commit), () => LegacyCandidates(id)); }
         catch (Exception ex) when (ex is JsonException or InvalidDataException) { yield break; }
 
-        if (commit is not null)
+        foreach (var copy in copies) yield return copy;
+    }
+
+    private IEnumerable<Checkpoint> Confirmed(Guid id, Commit commit)
+    {
+        var unavailable = false;
+        foreach (var path in new[] { Slot(id, commit.Slot), Replica(id) })
         {
-            var unavailable = false;
-            foreach (var path in new[] { Slot(id, commit.Slot), Replica(id) })
-            {
-                Checkpoint? copy;
-                try { copy = Read(id, path, null, commit.Digest); }
-                catch (Exception ex) when (StorageError.IsRecoveryUnavailable(ex)) { unavailable = true; continue; }
-                if (copy is { } saved) { yield return saved; yield break; }
-            }
-            // Временно недоступная копия не доказывает повреждение: матч ждёт повторного чтения.
-            Guard.Io(!unavailable, "Committed checkpoint is temporarily unreadable");
-            yield break;
+            Checkpoint? copy;
+            try { copy = Read(id, path, null, commit.Digest); }
+            catch (Exception ex) when (StorageError.IsRecoveryUnavailable(ex)) { unavailable = true; continue; }
+            if (copy is { } saved) { yield return saved; yield break; }
         }
+        // Временно недоступная копия не доказывает повреждение.
+        Guard.Io(!unavailable, "Committed checkpoint is temporarily unreadable");
+    }
+
+    private IEnumerable<Checkpoint> LegacyCandidates(Guid id)
+    {
         var paths = new (string Path, int? Parity)[]
             { (Slot(id, 0), 0), (Slot(id, 1), 1), (Replica(id), null) };
         // При незавершённой записи основная копия может быть новее в пределах того же такта.
         var valid = paths.Select(slot => Read(id, slot.Path, slot.Parity)).OfType<Checkpoint>();
-        foreach (var saved in valid.OrderByDescending(c => c.State.Elapsed).DistinctBy(c => c.State.Elapsed))
-            yield return saved;
+        return valid.OrderByDescending(c => c.State.Elapsed).DistinctBy(c => c.State.Elapsed);
     }
 
     private sealed record LegacyCopy(Envelope Envelope, int Elapsed);
@@ -123,25 +132,23 @@ public sealed class JsonCheckpoints : ICheckpoints
                 static (entry, saved) => new LegacyCopy(entry, saved.State.Elapsed));
     }
 
-    private static bool Exists(string path)
+    private void EnsureRoster(Checkpoint checkpoint)
     {
-        try { _ = File.GetAttributes(path); return true; }
-        catch (FileNotFoundException) { return false; }
-        catch (DirectoryNotFoundException) { return false; }
+        var path = Roster(checkpoint.Id);
+        try { _ = File.GetAttributes(path); return; }
+        catch (FileNotFoundException) { }
+        catch (DirectoryNotFoundException) { }
+        AtomicJson.Write(path, checkpoint.State.Players.Select(p => p.Player).ToArray());
     }
 
-    private static Commit? ReadCommit(string path)
-    {
-        try
+    private static T ReadCommit<T>(string path, Func<Commit, T> found, Func<T> missing) =>
+        OptionalFile.Read(path, File.ReadAllBytes, bytes =>
         {
-            var commit = JsonSerializer.Deserialize<Commit>(File.ReadAllBytes(path));
+            var commit = JsonSerializer.Deserialize<Commit>(bytes);
             Guard.Data(commit is { Version: 1, Slot: >= 0 and <= 1, Digest: not null },
                 "Invalid checkpoint commit marker");
-            return commit;
-        }
-        catch (FileNotFoundException) { return null; }
-        catch (DirectoryNotFoundException) { return null; }
-    }
+            return found(commit);
+        }, missing);
 
     private static Envelope? ReadEnvelope(string path, string? digest = null)
     {

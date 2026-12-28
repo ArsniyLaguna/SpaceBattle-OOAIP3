@@ -16,11 +16,39 @@ internal static class AtomicJson
     }
 }
 
+internal static class OptionalFile
+{
+    // Только отсутствие файла разрешает резервный путь. Ошибки обработки идут вызывающему коду.
+    internal static TResult Read<T, TResult>(string path, Func<string, T> read,
+        Func<T, TResult> found, Func<TResult> missing)
+    {
+        T data;
+        try { data = read(path); }
+        catch (FileNotFoundException) { return missing(); }
+        catch (DirectoryNotFoundException) { return missing(); }
+        return found(data);
+    }
+}
+
 internal static class StorageError
 {
     internal static bool IsTransient(Exception error) => error is IOException or UnauthorizedAccessException;
 
     internal static bool IsRecoveryUnavailable(Exception error) => IsTransient(error) || error is NotSupportedException;
+}
+
+// Решение об обработке матча принимает владелец очереди либо писатель под блокировкой.
+internal static class GameStatus
+{
+    internal static void ProcessGame(this IUserRepository users, Guid id, Action open, Action closed)
+    {
+        if (users.Closed(id))
+        {
+            closed();
+            return;
+        }
+        open();
+    }
 }
 
 // Записи последовательны. Читатели видят только полностью сохранённую версию.
@@ -128,9 +156,11 @@ public sealed class JsonUsers(string directory, int recentResults = ServerOption
     {
         lock (_writer)
         {
-            if (Closed(game)) return;
-            var next = finish(_data);
-            Commit(next with { PendingCleanup = new(_data.Pending) { game } });
+            this.ProcessGame(game, open: () =>
+            {
+                var next = finish(_data);
+                Commit(next with { PendingCleanup = new(_data.Pending) { game } });
+            }, closed: static () => { });
         }
     }
 

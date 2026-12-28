@@ -16,8 +16,9 @@ internal sealed class ServerCommands(Rooms rooms, GameManager games, IUserReposi
         router.Register("create", Free(With<Settings>(
             (_, request) => settings.GetValueOrDefault(request.Size.GetValueOrDefault()), "invalid-request",
             (choice, link, _) => Reply(new { room = rooms.Create(link.Player, choice) }))));
-        router.Register("join", Free(Require(static (_, request) => request.Room.HasValue, "invalid-request",
-            (link, request) => rooms.Join(request.Room!.Value, link.Player, games.Start))));
+        var join = With<Rooms.Room>((_, request) => rooms.Find(request.Room!.Value), "room-unavailable",
+            (room, link, _) => rooms.Join(room, link.Player, games.Start));
+        router.Register("join", Free(Require(static (_, request) => request.Room.HasValue, "invalid-request", join)));
         router.Register("state", InGame(static (game, link, request) => game.Observe(link, request)));
         router.Register("act", InGame(static (game, link, request) => game.Act(link, request)));
         return router;

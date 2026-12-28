@@ -16,8 +16,8 @@ namespace SpaceBattle.Server
             var options = SettingsFile.Read<ServerOptions>(Path.Combine(config, "server.json"));
             options = options with { DataDirectory = builder.Configuration["dataDir"] ?? options.DataDirectory };
             var lobbyPath = Path.Combine(config, "lobby.json");
-            if (File.Exists(lobbyPath))
-                options = options with { TeamSizes = SettingsFile.Read<LobbyOptions>(lobbyPath).TeamSizes };
+            options = OptionalFile.Read(lobbyPath, SettingsFile.Read<LobbyOptions>,
+                lobby => options with { TeamSizes = lobby.TeamSizes }, () => options);
             var rules = SettingsFile.BuiltIn<GameSettings>("match.json").Match;
             var map = SettingsFile.BuiltIn<MapSettings>("map.json");
             builder.Services.AddSingleton(options);

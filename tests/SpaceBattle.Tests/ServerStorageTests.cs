@@ -88,9 +88,7 @@ public sealed partial class ServerTests
         Assert.IsNotType<Failure>(await standby.Send(other, new("create", Size: 2)));
         Directory.Delete(slot);
         File.Move(slot + ".offline", slot);
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(6));
-        while (await standby.Send(user, new("state")) is Failure)
-            await Task.Delay(20, limit.Token);
+        await WaitForRecovery(standby, user, new("state"));
         Assert.Equal(55, (await State(standby, user)).State.Elapsed);
     }
 
@@ -135,8 +133,7 @@ public sealed partial class ServerTests
         Directory.Delete(slot);
         File.Move(slot + ".offline", slot);
         File.Move(replica + ".offline", replica);
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(6));
-        while (await standby.Send(user, new("state")) is Failure) await Task.Delay(20, limit.Token);
+        await WaitForRecovery(standby, user, new("state"));
         Assert.Equal(0, (await State(standby, user)).State.Elapsed);
     }
 

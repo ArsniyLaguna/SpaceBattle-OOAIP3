@@ -3,51 +3,38 @@ namespace SpaceBattle.Server;
 // Все изменения выполняются только в общей очереди.
 internal sealed class Rooms
 {
-    private sealed class Room(Settings settings)
-    {
-        internal readonly List<string> Players = [];
-        internal readonly Settings Settings = settings;
-    }
-    private readonly Dictionary<Guid, Room> _rooms = [];
-    private readonly Dictionary<string, Guid> _waiting = [];
-    internal Guid? Current(string player) => _waiting.FindId(player);
+    internal sealed record Room(Guid Id, Settings Settings);
+
+    // Комната существует, пока на неё ссылается хотя бы один игрок.
+    private readonly Dictionary<string, Room> _waiting = [];
+    internal Guid? Current(string player) => _waiting.FindId(player, static room => room.Id);
     internal bool Contains(string player) => _waiting.ContainsKey(player);
-    internal RoomInfo[] List() => _rooms.Select(p => new RoomInfo(p.Key, p.Value.Players.Count, p.Value.Settings)).ToArray();
+    internal Room? Find(Guid id) => _waiting.Values.FirstOrDefault(room => room.Id == id);
+    internal RoomInfo[] List() => _waiting.Values.GroupBy(room => room.Id)
+        .Select(group => new RoomInfo(group.Key, group.Count(), group.First().Settings)).ToArray();
 
     internal Guid Create(string player, Settings settings)
     {
-        var id = Guid.NewGuid();
-        var room = new Room(settings);
-        room.Players.Add(player);
-        _rooms.Add(id, room);
-        _waiting.Add(player, id);
-        return id;
+        var room = new Room(Guid.NewGuid(), settings);
+        _waiting.Add(player, room);
+        return room.Id;
     }
 
-    internal Task<object> Join(Guid id, string player, Func<NewGame, Task<object>> start)
+    internal Task<object> Join(Room room, string player, Func<NewGame, Task<object>> start)
     {
-        if (!_rooms.TryGetValue(id, out var room)) return CommandRouter.Reply(new Failure("room-unavailable"));
-        if (room.Players.Count + 1 < 2 * room.Settings.Rules.TeamSize)
+        var members = _waiting.Where(pair => pair.Value.Id == room.Id).Select(pair => pair.Key).ToArray();
+        if (members.Length + 1 < 2 * room.Settings.Rules.TeamSize)
         {
-            room.Players.Add(player);
-            _waiting.Add(player, id);
-            return CommandRouter.Reply(new { room = id });
+            _waiting.Add(player, room);
+            return CommandRouter.Reply(new { room = room.Id });
         }
         // Заполненная комната закрывается и при отмене запуска.
-        var players = room.Players.Append(player).ToArray();
+        string[] players = [.. members, player];
         Random.Shared.Shuffle(players);
-        var started = start(new(id, room.Settings, players, Random.Shared.Next()));
-        foreach (var member in room.Players) _waiting.Remove(member);
-        _rooms.Remove(id);
+        var started = start(new(room.Id, room.Settings, players, Random.Shared.Next()));
+        foreach (var member in members) _waiting.Remove(member);
         return started;
     }
 
-    internal bool Leave(string player)
-    {
-        if (!_waiting.Remove(player, out var id)) return false;
-        var room = _rooms[id];
-        room.Players.Remove(player);
-        if (room.Players.Count == 0) _rooms.Remove(id);
-        return true;
-    }
+    internal bool Leave(string player) => _waiting.Remove(player);
 }

@@ -3,17 +3,16 @@ namespace SpaceBattle.Server;
 internal sealed class GameRecovery(ICheckpoints store, IUserRepository users, GameManager games, ILogger logger, CommandProcessor main)
 {
     private readonly CancellationTokenSource _stop = new();
-    private readonly List<Task> _retries = [];
+    private readonly Dictionary<Guid, (Task Retry, int PlayerCount)> _retries = [];
     private readonly Dictionary<string, Guid> _waiting = new();
-    private readonly HashSet<Guid> _unknown = [];
 
     internal Guid? Pending(string player) => _waiting.FindId(player);
-    internal bool Reserved(string player) => _unknown.Count > 0 || _waiting.ContainsKey(player);
+    internal bool Reserved(string player) => _waiting.ContainsKey(player) || _retries.Values.Any(retry => retry.PlayerCount == 0);
 
     internal async Task Stop()
     {
         _stop.Cancel();
-        await Task.WhenAll(await main.EnqueueAsync(() => _retries.ToArray()));
+        await Task.WhenAll(await main.EnqueueAsync(() => _retries.Values.Select(item => item.Retry).ToArray()));
         _stop.Dispose();
     }
 
@@ -34,9 +33,8 @@ internal sealed class GameRecovery(ICheckpoints store, IUserRepository users, Ga
                     logger.LogError(error, "Cannot identify players of {Game}", id);
                     players = [];
                 }
-                if (players.Length == 0) _unknown.Add(id);
                 foreach (var player in players) _waiting[player] = id;
-                _retries.Add(Task.Run(() => Retry(id, players)));
+                _retries.Add(id, (Task.Run(() => Retry(id, players)), players.Length));
             }
         }
     }
@@ -52,7 +50,7 @@ internal sealed class GameRecovery(ICheckpoints store, IUserRepository users, Ga
                 await main.EnqueueAsync(() =>
                 {
                     RestoreOne(id, candidates);
-                    _unknown.Remove(id);
+                    _retries.Remove(id);
                     foreach (var player in players) _waiting.Remove(player);
                     return true;
                 });
@@ -66,14 +64,15 @@ internal sealed class GameRecovery(ICheckpoints store, IUserRepository users, Ga
         }
     }
 
-    private void RestoreOne(Guid id, Checkpoint[] candidates)
-    {
-        if (users.Closed(id))
+    private void RestoreOne(Guid id, Checkpoint[] candidates) =>
+        users.ProcessGame(id, open: () => Resume(id, candidates), closed: () =>
         {
             store.Delete(id);
             users.Cleaned(id);
-            return;
-        }
+        });
+
+    private void Resume(Guid id, Checkpoint[] candidates)
+    {
         foreach (var candidate in candidates)
         {
             try
