@@ -11,13 +11,20 @@ public static class SocketApi
         Converters = { new PlayerActionConverter(), new JsonStringEnumConverter(allowIntegerValues: false) }
     };
 
+    private static Task<Connection?> Authenticate(HttpRequest request, MatchServer server)
+    {
+        const string prefix = "Bearer ";
+        var header = request.Headers.Authorization.ToString();
+        return header.StartsWith(prefix, StringComparison.Ordinal)
+            ? server.Connect(header[prefix.Length..])
+            : Task.FromResult<Connection?>(null);
+    }
+
     public static async Task Handle(HttpContext http, MatchServer server, ServerOptions options, CancellationToken stopping)
     {
         if (!http.WebSockets.IsWebSocketRequest) { http.Response.StatusCode = 400; return; }
-        var auth = http.Request.Headers.Authorization.ToString();
-        if (!auth.StartsWith("Bearer ", StringComparison.Ordinal)) { http.Response.StatusCode = 401; return; }
         Connection? link;
-        try { link = await server.Connect(auth[7..]); }
+        try { link = await Authenticate(http.Request, server); }
         catch (QueueUnavailableException) { http.Response.StatusCode = 503; return; }
         if (link == null) { http.Response.StatusCode = 401; return; }
         try

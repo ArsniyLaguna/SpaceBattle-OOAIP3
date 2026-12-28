@@ -1,5 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
@@ -15,9 +14,6 @@ internal static class SpecificationFields
     }
 
     internal static bool AreIdentifiers(params string?[] values) => values.All(IsIdentifier);
-
-    internal static bool IsMissing(JsonNode? node) =>
-        (node?.GetValueKind() ?? JsonValueKind.Null) == JsonValueKind.Null;
 
     internal static T RequireNode<T>(JsonNode? node, string error) where T : JsonNode =>
         node as T ?? throw new InvalidDataException(error);
@@ -45,11 +41,8 @@ internal static class SpecificationFields
 
     internal static string? ReadOptionalString(JsonObject entry, string property)
     {
-        var node = entry[property];
-        if (IsMissing(node))
-            return null;
         var value = ReadString(entry, property);
-        Require(!string.IsNullOrWhiteSpace(value), $"Поле '{property}' не должно быть пустым.");
+        Require(value is null || !string.IsNullOrWhiteSpace(value), $"Поле '{property}' не должно быть пустым.");
         return value;
     }
 

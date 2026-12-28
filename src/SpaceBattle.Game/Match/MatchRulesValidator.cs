@@ -49,8 +49,9 @@ public static class MatchRulesValidator
         // Широкая арифметика нужна для самой проверки предельных настроек.
         var orders = (System.Numerics.BigInteger)2 * rules.TeamSize * rules.MaxActionsPerPlayerPerTick * rules.Duration;
         var deaths = (orders + rules.Duration / rules.MeteorInterval) * rules.TeamSize;
-        if (deaths > int.MaxValue || deaths * rules.ScorePerDeath > int.MaxValue)
-            throw new ArgumentOutOfRangeException(nameof(rules.ScorePerDeath), "Возможное переполнение статистики матча.");
+        var largestCounter = deaths * Math.Max(1, rules.ScorePerDeath);
+        Guard.Range(largestCounter <= int.MaxValue, nameof(rules.ScorePerDeath),
+            "Возможное переполнение статистики матча.");
     }
 
     private static void ValidateGeometry(MatchRules rules)

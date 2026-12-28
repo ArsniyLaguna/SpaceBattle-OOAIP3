@@ -17,8 +17,8 @@ public sealed record MapSettings
     public static MapSettings Load(string path)
     {
         var map = SettingsFile.Read<MapSettings>(path);
-        Guard.Data(!(map.Obstacles is null), "Не задан список препятствий.");
-        Guard.Data(!(string.IsNullOrWhiteSpace(map.Id) || map.Id.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-')), "Некорректный идентификатор карты.");
+        Guard.Data(map.Obstacles is not null, "Не задан список препятствий.");
+        Guard.Data(map.Id is { Length: > 0 } && map.Id.All(c => char.IsAsciiLetterOrDigit(c) || c == '-'), "Некорректный идентификатор карты.");
         return map;
     }
 }

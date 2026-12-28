@@ -12,7 +12,7 @@ public sealed record DemoSettings
     public static DemoSettings Load(string path)
     {
         var demo = SettingsFile.Read<DemoSettings>(path);
-        Guard.Data(!(demo.MoveEveryTicks <= 0 || string.IsNullOrWhiteSpace(demo.ResultFile)), "Некорректные настройки демонстрации.");
+        Guard.Data(demo.MoveEveryTicks > 0 && !string.IsNullOrWhiteSpace(demo.ResultFile), "Некорректные настройки демонстрации.");
         return demo;
     }
 }

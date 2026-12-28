@@ -37,7 +37,7 @@ public sealed class Scope(Scope? parent = null)
     public void Seal()
     {
         // Иначе после публикации дочерней области её зависимости можно изменить через родителя.
-        Guard.State(!(parent is not null && !parent._sealed), "Сначала закройте для изменений родительскую область.");
+        Guard.State(parent is not { _sealed: false }, "Сначала закройте для изменений родительскую область.");
         _sealed = true;
     }
 

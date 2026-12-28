@@ -23,22 +23,7 @@ async Task Connect(string host)
         await socket.ConnectAsync(new Uri($"ws://{host}/play"),limit.Token);
     }
 }
-async Task<JsonElement> Call(int player, object message)
-{
-    var socket = sockets[player];
-    using var limit = new CancellationTokenSource(5000);
-    await socket.SendAsync(JsonSerializer.SerializeToUtf8Bytes(message).AsMemory(),WebSocketMessageType.Text,true,limit.Token);
-    using var stream = new MemoryStream();
-    var buffer = new byte[8192];
-    while (true)
-    {
-        var frame = await socket.ReceiveAsync(buffer.AsMemory(),limit.Token);
-        if (frame.MessageType == WebSocketMessageType.Close) throw new WebSocketException();
-        stream.Write(buffer,0,frame.Count);
-        if (frame.EndOfMessage) break;
-    }
-    return JsonSerializer.Deserialize<JsonElement>(stream.ToArray());
-}
+Task<JsonElement> Call(int player, object message) => SocketRequest.Send(sockets[player], message, 5000);
 try
 {
     for(int i=0;i<20;i++)

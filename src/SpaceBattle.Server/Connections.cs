@@ -39,8 +39,8 @@ internal sealed class Connections(IUserRepository users, int initialRating)
 
     internal bool Disconnect(Connection link)
     {
-        if (!Current(link)) return false;
-        link.Close();
-        return _active.Remove(link.Player);
+        // Удаляем только эту связь, даже если игрок уже успел подключиться заново.
+        ICollection<KeyValuePair<string, Connection>> entries = _active;
+        return entries.Remove(new(link.Player, link));
     }
 }

@@ -34,7 +34,7 @@ public sealed class CommandProcessor
     {
         ArgumentNullException.ThrowIfNull(run);
         var work = new Work<T>(run);
-        if (!_queue.Writer.TryWrite(work)) throw new QueueUnavailableException();
+        QueueUnavailableException.ThrowIfUnavailable(!_queue.Writer.TryWrite(work));
         return work.Reply.Task;
     }
 
@@ -66,4 +66,10 @@ public sealed class CommandProcessor
     }
 }
 
-public sealed class QueueUnavailableException : InvalidOperationException;
+public sealed class QueueUnavailableException : InvalidOperationException
+{
+    public static void ThrowIfUnavailable(bool unavailable)
+    {
+        if (unavailable) throw new QueueUnavailableException();
+    }
+}

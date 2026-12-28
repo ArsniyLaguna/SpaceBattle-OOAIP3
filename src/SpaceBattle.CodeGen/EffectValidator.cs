@@ -29,10 +29,7 @@ internal static class EffectValidator
 
     private static IReadOnlyList<string> ReadArgs(JsonObject entry, string action, IReadOnlyList<string> parameters)
     {
-        var node = entry["args"];
-        if (IsMissing(node))
-            return [];
-        var list = RequireNode<JsonArray>(node, $"У действия '{action}' список аргументов должен быть массивом.");
+        var list = RequireNode<JsonArray>(entry["args"] ?? new JsonArray(), $"У действия '{action}' список аргументов должен быть массивом.");
         var result = new List<string>(list.Count);
         foreach (var item in list)
         {

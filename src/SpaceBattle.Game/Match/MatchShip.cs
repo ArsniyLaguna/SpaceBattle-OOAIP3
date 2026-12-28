@@ -35,10 +35,12 @@ internal sealed class MatchShip
     public PlayerState State() => new(Player, Team, Position, Spawn, HeadingDegrees, Hull, Fuel, Ammo, Kills, Deaths, DeliveryAt, SupplyReadyAt);
     internal void Restore(PlayerState state)
     {
-        Guard.Data(!(Player != state.Player || Team != state.Team || Spawn != state.Spawn ||
-            state.Position.IsOutside(_rules.Width, _rules.Height) || !double.IsFinite(state.HeadingDegrees) ||
-            state.Hull <= 0 || state.Hull > _rules.MaxHull || state.Ammo < 0 || state.Ammo > _rules.MaxAmmo ||
-            state.Fuel < 0 || state.Fuel > _rules.MaxFuel || state.Deaths < 0 || state.Kills < 0), "Некорректное состояние корабля.");
+        const string invalid = "Некорректное состояние корабля.";
+        Guard.Data((Player, Team, Spawn) == (state.Player, state.Team, state.Spawn), invalid);
+        Guard.Data(state.Position.IsOnMap(_rules.Width, _rules.Height), invalid);
+        Guard.Data(double.IsFinite(state.HeadingDegrees), invalid);
+        Guard.Data(state is { Hull: > 0, Ammo: >= 0, Fuel: >= 0, Deaths: >= 0, Kills: >= 0 }, invalid);
+        Guard.Data(state.Hull <= _rules.MaxHull && state.Ammo <= _rules.MaxAmmo && state.Fuel <= _rules.MaxFuel, invalid);
         Position = state.Position;
         HeadingDegrees = state.HeadingDegrees;
         Hull = state.Hull;
@@ -74,16 +76,22 @@ internal sealed class MatchShip
         ArgumentOutOfRangeException.ThrowIfLessThan(Fuel, _rules.FuelPerMove);
         Fuel -= _rules.FuelPerMove;
     }
+    internal bool TryStart(string? refusal)
+    {
+        Refusal = refusal;
+        return refusal is null;
+    }
+
     public bool Fire()
     {
-        var refusal = FireChecks.FirstFailure(this);
-        if (refusal is not null) return Reject(refusal);
+        if (!TryStart(FireChecks.FirstFailure(this))) return false;
         Ammo -= _rules.AmmoPerShot;
         return true;
     }
+
     public bool RequestSupply(int time)
     {
-        if (!MatchRules.CourierAvailable(DeliveryAt, SupplyReadyAt, time)) return Reject(DeliveryAt.HasValue ? "delivering" : "cooldown");
+        if (!TryStart(MatchRules.SupplyRefusal(DeliveryAt, SupplyReadyAt, time))) return false;
         DeliveryAt = checked(time + _rules.DeliverySeconds);
         return true;
     }
@@ -99,14 +107,14 @@ internal sealed class MatchShip
         DeliveryAt = null;
         SupplyReadyAt = checked(time + _rules.DeliveryCooldown);
     }
-    public bool Damage(int damage, int time)
+    public void TakeDamage(int damage) => Hull = Math.Max(0, Hull - damage);
+
+    public void RegisterDeath(int time)
     {
-        Hull = Math.Max(0, Hull - damage);
-        if (Hull > 0) return false;
         Deaths++;
         if (DeliveryAt.HasValue) StartCooldown(time);
-        return true;
     }
+
     public void Respawn()
     {
         Position = Spawn;

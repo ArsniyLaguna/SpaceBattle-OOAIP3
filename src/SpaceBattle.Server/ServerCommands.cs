@@ -17,10 +17,14 @@ internal sealed class ServerCommands(Rooms rooms, GameManager games, IUserReposi
                 ? new { room = rooms.Create(player, choice) } : new Failure("invalid-request"))));
         router.Register("join", Free((player, request) => request.Room is Guid id
             ? rooms.Join(id, player, games.Start) : Reply(new Failure("invalid-request"))));
-        router.Register("state", (link, _) => games.Current(link.Player)?.Observe(link) ?? Reply(new Failure("no-game")));
-        router.Register("act", (link, request) => games.Current(link.Player)?.Act(link, request) ?? Reply(new Failure("no-game")));
+        router.Register("state", InGame(static (game, link, _) => game.Observe(link)));
+        router.Register("act", InGame(static (game, link, request) => game.Act(link, request)));
         return router;
     }
+
+    private Func<Connection, Request, Task<object>> InGame(Func<GameSession, Connection, Request, Task<object>> handler) =>
+        (link, request) => games.Current(link.Player) is { } game
+            ? handler(game, link, request) : Reply(new Failure("no-game"));
 
     private Func<Connection, Request, Task<object>> Free(Func<string, Request, Task<object>> handler) =>
         (link, request) => recovery.Reserved(link.Player) || rooms.Contains(link.Player) || games.Current(link.Player) != null

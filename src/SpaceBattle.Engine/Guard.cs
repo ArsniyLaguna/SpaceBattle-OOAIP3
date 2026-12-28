@@ -17,6 +17,9 @@ public static class Guard
     public static void Range([DoesNotReturnIf(false)] bool valid, string paramName) =>
         Require(valid, paramName, static name => new ArgumentOutOfRangeException(name));
 
+    public static void Range([DoesNotReturnIf(false)] bool valid, string paramName, string message) =>
+        Require(valid, (paramName, message), static info => new ArgumentOutOfRangeException(info.paramName, info.message));
+
     public static void Io([DoesNotReturnIf(false)] bool valid, string message) =>
         Require(valid, message, static text => new IOException(text));
 

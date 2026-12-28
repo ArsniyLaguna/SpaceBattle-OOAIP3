@@ -22,21 +22,18 @@ internal sealed class ProjectileService
         _torpedoes.Select(torpedo => new TorpedoState(torpedo.Owner.Player, torpedo.Position, torpedo.HeadingDegrees)).ToList().AsReadOnly();
     public void Fire(MatchShip ship)
     {
-        if (ship.Fire())
-        {
-            if (!_world.Map.Boundary(ship.Position))
-                _torpedoes.Add(new Torpedo(ship, _world.Ships, _world.Rules.ShipRadius));
-            _world.Log("fire", ship);
-        }
+        if (!ship.Fire()) return;
+        if (!_world.Map.Boundary(ship.Position))
+            _torpedoes.Add(new Torpedo(ship, _world.Ships, _world.Rules.ShipRadius));
+        _world.Log("fire", ship);
     }
-    public void Advance()
+    public void Advance() => _torpedoes.RemoveAll(AdvanceOne);
+
+    private bool AdvanceOne(Torpedo torpedo)
     {
-        foreach (var torpedo in _torpedoes.ToArray())
-        {
-            var start = torpedo.Position;
-            var end = start.Step(torpedo.HeadingDegrees, _world.Rules.TorpedoSpeed);
-            if (Contacts.StopsOnPath(torpedo, end)) _torpedoes.Remove(torpedo);
-            else torpedo.Position = end;
-        }
+        var end = torpedo.Position.Step(torpedo.HeadingDegrees, _world.Rules.TorpedoSpeed);
+        var stopped = Contacts.StopsOnPath(torpedo, end);
+        torpedo.Position = end;
+        return stopped;
     }
 }

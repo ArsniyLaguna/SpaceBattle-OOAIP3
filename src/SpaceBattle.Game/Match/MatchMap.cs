@@ -9,7 +9,7 @@ internal sealed class MatchMap
     {
         _rules = rules;
         Obstacles = obstacles.Distinct().ToList().AsReadOnly();
-        Guard.Argument(!(Obstacles.Any(Outside)), "Препятствие за границей карты.");
+        Guard.Argument(!Obstacles.Any(Outside), "Препятствие за границей карты.");
     }
 
     public double? FirstObstacle(Cell start, Cell end, double radius) =>

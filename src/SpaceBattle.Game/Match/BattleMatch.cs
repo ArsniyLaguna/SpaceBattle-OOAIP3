@@ -29,9 +29,11 @@ public sealed partial class BattleMatch
         EnsureReady();
         _components.Orders.Submit(player, action);
     }
+    private bool BetweenTicks => !_executing && !Faulted;
+
     private void EnsureReady()
     {
-        Guard.State(!(_executing || Result is not null || Faulted), "Матч выполняет такт, завершён или остановлен из-за ошибки.");
+        Guard.State(BetweenTicks && Result is null, "Матч выполняет такт, завершён или остановлен из-за ошибки.");
     }
 
     public IReadOnlyList<GameEvent> Tick()

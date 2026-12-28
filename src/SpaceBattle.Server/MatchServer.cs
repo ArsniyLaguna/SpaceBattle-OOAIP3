@@ -35,7 +35,7 @@ public sealed class MatchServer : IAsyncDisposable
     public Task<string> Register(string? name = null) => _main.Submit(() =>
     {
         _registrations.RemoveWhere(task => task.IsCompleted);
-        if (_registrations.Count >= _capacity) throw new QueueUnavailableException();
+        QueueUnavailableException.ThrowIfUnavailable(_registrations.Count >= _capacity);
         var write = RegisterOne(name);
         _registrations.Add(write);
         return write;
@@ -58,6 +58,7 @@ public sealed class MatchServer : IAsyncDisposable
     public Task Disconnect(Connection link) => _main.EnqueueAsync(() =>
     {
         if (!_connections.Disconnect(link)) return Task.CompletedTask;
+        link.Close();
         _rooms.Leave(link.Player);
         return CancelOrder(link);
     }).Unwrap();

@@ -53,9 +53,9 @@ public sealed class JsonCheckpoints : ICheckpoints
         if (committed is { Digest.Length: > 0 })
         {
             var slot = Slot(checkpoint.Id, committed.Slot);
-            if (ReadRepairCopy(slot, committed.Digest) is null)
+            if (ReadAvailableEnvelope(slot, committed.Digest) is null)
             {
-                var replica = ReadRepairCopy(Replica(checkpoint.Id), committed.Digest)
+                var replica = ReadAvailableEnvelope(Replica(checkpoint.Id), committed.Digest)
                     ?? throw new InvalidDataException("No readable committed checkpoint copy");
                 // Восстанавливаем подтверждённый слот до замены реплики.
                 AtomicJson.Write(slot, replica);
@@ -115,18 +115,15 @@ public sealed class JsonCheckpoints : ICheckpoints
 
     private LegacyCopy? FindLegacy(Guid id)
     {
-        var copies = new List<LegacyCopy>();
-        foreach (var path in new[] { Slot(id, 0), Slot(id, 1), Replica(id) })
+        return new[] { Slot(id, 0), Slot(id, 1), Replica(id) }
+            .Select(ReadLegacy).OfType<LegacyCopy>().MaxBy(copy => copy.Elapsed);
+
+        LegacyCopy? ReadLegacy(string path)
         {
-            try
-            {
-                var envelope = ReadEnvelope(path);
-                if (envelope is not null && Decode(id, envelope, null) is { } saved)
-                    copies.Add(new LegacyCopy(envelope, saved.State.Elapsed));
-            }
-            catch (DirectoryNotFoundException) { }
+            var envelope = ReadAvailableEnvelope(path);
+            return envelope is not null && Decode(id, envelope, null) is { } saved
+                ? new LegacyCopy(envelope, saved.State.Elapsed) : null;
         }
-        return copies.MaxBy(c => c.Elapsed);
     }
 
     private static bool Exists(string path)
@@ -162,7 +159,7 @@ public sealed class JsonCheckpoints : ICheckpoints
         catch (JsonException) { return null; }
     }
 
-    private static Envelope? ReadRepairCopy(string path, string digest)
+    private static Envelope? ReadAvailableEnvelope(string path, string? digest = null)
     {
         try { return ReadEnvelope(path, digest); }
         catch (DirectoryNotFoundException) { return null; }
@@ -199,8 +196,8 @@ public sealed class JsonCheckpoints : ICheckpoints
         File.Delete(Roster(id));
         var target = Path.Combine(_directory, "damaged");
         Directory.CreateDirectory(target);
-        foreach (var file in Files(id))
-            if (File.Exists(file)) File.Move(file, Path.Combine(target, Path.GetFileName(file)), true);
+        foreach (var file in Files(id).Where(File.Exists))
+            File.Move(file, Path.Combine(target, Path.GetFileName(file)), true);
     }
 
     public void Delete(Guid id)

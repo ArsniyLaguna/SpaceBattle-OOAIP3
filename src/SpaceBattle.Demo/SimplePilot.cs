@@ -37,10 +37,12 @@ public sealed class SimplePilot : IPlayerController
             !observation.Obstacles.Any(point =>
                 Geometry.HitFraction(self.Position, end, point, _rules.ShipRadius + _rules.ObstacleRadius).HasValue);
 
-        if ((dx != 0 || dy != 0) && step != 0 && Math.Abs(delta) > Math.Abs(step) / 2)
+        if (target.Position != self.Position && step != 0 && Math.Abs(delta) > Math.Abs(step) / 2)
         {
-            var turn = delta * step > 0 ? PlayerAction.TurnRight : PlayerAction.TurnLeft;
-            var heading = self.HeadingDegrees + (turn == PlayerAction.TurnRight ? step : -step);
+            var (turn, offset) = delta * step > 0
+                ? (PlayerAction.TurnRight, step)
+                : (PlayerAction.TurnLeft, -step);
+            var heading = self.HeadingDegrees + offset;
             // Если после поворота путь перекрыт, сначала обходим препятствие.
             if (canMove && !Clear(self.Position.Step(heading, _rules.ShipSpeed)) && Clear(forward))
                 return PlayerAction.Move;

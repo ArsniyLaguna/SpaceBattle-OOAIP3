@@ -41,15 +41,12 @@ namespace SpaceBattle.Server
             app.MapPost("/register", async (HttpContext http) =>
             {
                 http.Response.Headers.CacheControl = "no-store";
-                try
-                {
-                    var name = await RegisterName(http);
-                    return Results.Ok(new { token = await server.Register(name) });
-                }
-                catch (Exception ex) when (ex is JsonException or InvalidDataException or ArgumentException)
-                {
-                    return Results.BadRequest(new Failure("invalid-name"));
-                }
+                string? name;
+                try { name = await RegisterName(http); }
+                catch (JsonException) { return Results.BadRequest(new Failure("invalid-name")); }
+
+                try { return Results.Ok(new { token = await server.Register(name) }); }
+                catch (ArgumentException) { return Results.BadRequest(new Failure("invalid-name")); }
                 catch (QueueUnavailableException) { return Results.StatusCode(503); }
             });
             app.MapGet("/play", (HttpContext http) => SocketApi.Handle(http, server, options, app.Lifetime.ApplicationStopping));
@@ -66,7 +63,7 @@ namespace SpaceBattle.Server
             using var json = JsonDocument.Parse(body);
             return json.RootElement.ValueKind == JsonValueKind.Object &&
                 json.RootElement.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String
-                    ? name.GetString() : throw new InvalidDataException("Invalid register request");
+                    ? name.GetString() : throw new JsonException("Invalid register request");
         }
     }
 }

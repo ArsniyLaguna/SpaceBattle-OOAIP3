@@ -28,21 +28,7 @@ socket.Options.SetRequestHeader("Authorization", "Bearer " + token);
 using (var limit = new CancellationTokenSource(10000))
     await socket.ConnectAsync(new Uri("ws://" + args[0] + "/play"), limit.Token);
 
-async Task<JsonElement> Call(object request)
-{
-    using var limit = new CancellationTokenSource(10000);
-    await socket.SendAsync(JsonSerializer.SerializeToUtf8Bytes(request).AsMemory(), WebSocketMessageType.Text, true, limit.Token);
-    using var stream = new MemoryStream();
-    var buffer = new byte[8192];
-    while (true)
-    {
-        var frame = await socket.ReceiveAsync(buffer.AsMemory(), limit.Token);
-        if (frame.MessageType == WebSocketMessageType.Close) throw new WebSocketException("Соединение закрыто");
-        stream.Write(buffer, 0, frame.Count);
-        if (frame.EndOfMessage) break;
-    }
-    return JsonSerializer.Deserialize<JsonElement>(stream.ToArray());
-}
+Task<JsonElement> Call(object request) => SocketRequest.Send(socket, request, 10000);
 
 void Show(JsonElement reply, string title)
 {
@@ -69,42 +55,41 @@ PlayerActionName Decide(JsonElement view, string player)
 Show(await Call(new { op = "me" }), "профиль");
 Console.WriteLine("Команды: rooms, create <размер>, join <id>, state, act <действие>, auto, quit");
 
-while (true)
+var commands = new Dictionary<string, Func<string?, Task>>(StringComparer.Ordinal)
+{
+    ["rooms"] = _ => Query(new { op = "rooms" }, "комнаты"),
+    ["create"] = size => Query(new { op = "create", size = int.Parse(Required(size)) }, "создание комнаты"),
+    ["join"] = id => Query(new { op = "join", room = Required(id) }, "вход в комнату"),
+    ["state"] = _ => Query(new { op = "state" }, "состояние"),
+    ["act"] = action => Act(Enum.Parse<PlayerActionName>(Required(action), ignoreCase: true)),
+    ["auto"] = count => Auto(int.Parse(count ?? "1"))
+};
+
+static string Required(string? value) => value ?? throw new FormatException("Не указан аргумент команды.");
+
+async Task Query(object request, string title) => Show(await Call(request), title);
+
+async Task Auto(int count)
+{
+    for (var i = 0; i < count; i++) await Act(null);
+}
+
+static string? ReadCommand()
 {
     Console.Write("> ");
-    var line = Console.ReadLine();
-    if (line is null || line.Trim() == "quit") break;
+    return Console.ReadLine()?.Trim();
+}
+
+while (ReadCommand() is { } line && line != "quit")
+{
     var parts = line.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
     if (parts.Length == 0) continue;
     try
     {
-        switch (parts[0])
-        {
-            case "rooms":
-                Show(await Call(new { op = "rooms" }), "комнаты");
-                break;
-            case "create":
-                Show(await Call(new { op = "create", size = int.Parse(parts[1]) }), "создание комнаты");
-                break;
-            case "join":
-                Show(await Call(new { op = "join", room = parts[1] }), "вход в комнату");
-                break;
-            case "state":
-                Show(await Call(new { op = "state" }), "состояние");
-                break;
-            case "act":
-                await Act(Enum.Parse<PlayerActionName>(parts[1], ignoreCase: true));
-                break;
-            case "auto":
-                for (var i = 0; i < int.Parse(parts.Length > 1 ? parts[1] : "1"); i++)
-                    await Act(null);
-                break;
-            default:
-                Console.WriteLine("Неизвестная команда");
-                break;
-        }
+        var run = commands.GetValueOrDefault(parts[0]) ?? throw new FormatException("Неизвестная команда");
+        await run(parts.ElementAtOrDefault(1));
     }
-    catch (Exception error) when (error is JsonException or WebSocketException or FormatException or ArgumentException)
+    catch (Exception error) when (error is JsonException or WebSocketException or FormatException or ArgumentException or OverflowException)
     {
         Console.WriteLine("Ошибка: " + error.Message);
     }

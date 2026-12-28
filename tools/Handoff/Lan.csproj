@@ -5,4 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseAppHost>false</UseAppHost>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../SocketRequest.cs" />
+  </ItemGroup>
 </Project>

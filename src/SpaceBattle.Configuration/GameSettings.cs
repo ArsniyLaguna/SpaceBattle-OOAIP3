@@ -12,7 +12,7 @@ public sealed record GameSettings
     public static GameSettings Load(string path)
     {
         var settings = SettingsFile.Read<GameSettings>(path);
-        Guard.Data(!(settings.Match is null), "Не заданы настройки матча.");
+        Guard.Data(settings.Match is not null, "Не заданы настройки матча.");
         settings.Match.Validate();
         return settings;
     }

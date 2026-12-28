@@ -9,7 +9,7 @@ public static class DisplayName
     public static string Default(string playerId) => "Игрок-" + playerId[..4].ToUpperInvariant();
 
     public static bool IsValid(string? name) =>
-        name is not null && name.Length is >= MinLength and <= MaxLength &&
+        name is { Length: >= MinLength and <= MaxLength } &&
         name.Trim() == name && name.All(c => char.IsLetterOrDigit(c) || c is '-' or '_' or ' ');
 
     /// <summary>Имя из запроса либо значение по умолчанию из идентификатора профиля.</summary>

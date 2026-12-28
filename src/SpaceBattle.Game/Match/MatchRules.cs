@@ -50,5 +50,8 @@ public sealed record MatchRules
     public bool HasFuelForMove(int fuel) => fuel >= FuelPerMove;
     public bool HasAmmoForShot(int ammo) => ammo >= AmmoPerShot;
     public static bool CourierAvailable(int? deliveryAt, int readyAt, int now) =>
-        deliveryAt is null && now >= readyAt;
+        SupplyRefusal(deliveryAt, readyAt, now) is null;
+
+    internal static string? SupplyRefusal(int? deliveryAt, int readyAt, int now) =>
+        deliveryAt.HasValue ? "delivering" : now < readyAt ? "cooldown" : null;
 }

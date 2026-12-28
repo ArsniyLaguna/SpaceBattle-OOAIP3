@@ -78,7 +78,7 @@ internal sealed class GameRecovery(ICheckpoints store, IUserRepository users, Ga
         {
             try
             {
-                Guard.Data(!(candidate.State.Players.Any(p => !users.ContainsPlayer(p.Player))), "Unknown player in checkpoint");
+                Guard.Data(candidate.State.Players.All(p => users.ContainsPlayer(p.Player)), "Unknown player in checkpoint");
                 games.Resume(candidate);
                 return;
             }

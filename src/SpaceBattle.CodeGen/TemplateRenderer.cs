@@ -7,9 +7,7 @@ internal static class TemplateRenderer
     public static IReadOnlyDictionary<string, string> Render(
         IReadOnlyList<ActionSpec> actions, IReadOnlyList<RuleStageSpec> stages, Func<string, string> read)
     {
-        var templates = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var name in PerActionTemplates)
-            templates.Add(name, read(name + ".txt"));
+        var templates = PerActionTemplates.ToDictionary(name => name, name => read(name + ".txt"), StringComparer.Ordinal);
         var effectTemplate = read("Effect.txt");
         var enumTemplate = read("Enum.txt");
         var mappingTemplate = read("Mapping.txt");
@@ -53,9 +51,7 @@ internal static class TemplateRenderer
         var scheduledSteps = string.Join(",\n        ", stages.Select(stage => stage.When is null
             ? $"static tick => tick.{stage.Name}()"
             : $"When(static tick => {stage.When}, static tick => tick.{stage.Name}())"));
-        var steps = string.Join("\n        ", stages.Select(stage => stage.When is null
-            ? $"tick.{stage.Name}();"
-            : $"if ({stage.When}) tick.{stage.Name}();"));
+        var steps = string.Join("\n        ", stages.Select(stage => $"{GuardPrefix(stage.When)}tick.{stage.Name}();"));
         var pipeline = pipelineTemplate
             .Replace("{{ScheduledSteps}}", scheduledSteps, StringComparison.Ordinal)
             .Replace("{{Steps}}", steps, StringComparison.Ordinal);
@@ -83,11 +79,12 @@ internal static class TemplateRenderer
         return string.Join("\n        ", lines);
     }
 
+    private static string GuardPrefix(string? condition) => condition is null ? "" : $"if ({condition}) ";
+
     private static string RenderEffect(EffectSpec effect, string template)
     {
-        var guard = string.IsNullOrEmpty(effect.When) ? "" : $"if ({effect.When}) ";
         return template
-            .Replace("{{Guard}}", guard, StringComparison.Ordinal)
+            .Replace("{{Guard}}", GuardPrefix(effect.When), StringComparison.Ordinal)
             .Replace("{{Receiver}}", effect.Receiver, StringComparison.Ordinal)
             .Replace("{{Verb}}", effect.Verb, StringComparison.Ordinal)
             .Replace("{{Args}}", string.Join(", ", effect.Args), StringComparison.Ordinal);

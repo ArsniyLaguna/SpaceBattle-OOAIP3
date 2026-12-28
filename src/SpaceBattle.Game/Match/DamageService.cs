@@ -13,7 +13,10 @@ internal sealed class DamageService(MatchWorld world) : IDamageService
     {
         var at = target.Position;
         world.Log("hit", target, at);
-        if (!target.Damage(damage, world.Elapsed)) return false;
+        target.TakeDamage(damage);
+        if (target.Hull > 0) return false;
+
+        target.RegisterDeath(world.Elapsed);
         world.AwardOpponentOf(target);
         if (attacker is not null && attacker.Team != target.Team) attacker.RegisterKill();
         world.Log("destroyed", target, at);

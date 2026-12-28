@@ -21,8 +21,8 @@ internal sealed class MatchWorld
     public int Elapsed { get; private set; }
     internal void Restore(MatchSnapshot state)
     {
-        Guard.Data(!(state.Elapsed < 0 || state.Elapsed > Rules.Duration || state.ScoreA < 0 || state.ScoreB < 0 ||
-            state.Players.Length != _ships.Count), "Некорректное состояние матча.");
+        Guard.Data(state is { Elapsed: >= 0, ScoreA: >= 0, ScoreB: >= 0 } &&
+            state.Elapsed <= Rules.Duration && state.Players.Length == _ships.Count, "Некорректное состояние матча.");
         foreach (var player in state.Players) FindShip(player.Player).Restore(player);
         Elapsed = state.Elapsed;
         _scores[0] = state.ScoreA;

@@ -27,7 +27,11 @@ internal static class StorageError
 public sealed class JsonUsers(string directory, int recentResults = ServerOptions.DefaultRecentResults) : IUserRepository
 {
     private sealed record Data(Dictionary<string, Profile> Users, Dictionary<Guid, MatchResult> Results,
-        HashSet<Guid>? Aborted = null, HashSet<Guid>? PendingCleanup = null);
+        HashSet<Guid>? Aborted = null, HashSet<Guid>? PendingCleanup = null)
+    {
+        // У старых файлов может отсутствовать список ожидающих очистки матчей.
+        internal HashSet<Guid> Pending => PendingCleanup ?? [];
+    }
     private readonly object _writer = new();
     private readonly string _path = Path.Combine(directory, "users.json");
     private volatile Data _data = Read(Path.Combine(directory, "users.json"), recentResults);
@@ -41,26 +45,23 @@ public sealed class JsonUsers(string directory, int recentResults = ServerOption
             var data = JsonSerializer.Deserialize<Data>(File.ReadAllBytes(file)) ?? throw new InvalidDataException();
             Validate(data);
             // Старый формат хранил все результаты и отдельный список отмен.
-            var pending = new HashSet<Guid>(data.PendingCleanup ?? []);
+            var pending = new HashSet<Guid>(data.Pending);
             pending.UnionWith(data.Aborted ?? []);
             pending.UnionWith(data.Results.Keys);
             var recent = data.Results.TakeLast(recentResults).ToDictionary();
-            var users = data.Users.ToDictionary(p => p.Key, p => RetainedProfile(p.Value, recent));
+            var users = data.Users.ToDictionary(p => p.Key, p => RetainedProfile(Normalized(p.Value), recent));
             return new(users, recent, PendingCleanup: pending);
         }
         catch (FileNotFoundException)
         {
             var matches = Path.Combine(Path.GetDirectoryName(file)!, "matches");
             Guard.Data(!(Directory.Exists(matches) && Directory.EnumerateFiles(matches, "*.json").Any()), "Missing users.json for active games");
-            return new([], []);
+            return new([], [], PendingCleanup: []);
         }
     }
 
-    private static Profile RetainedProfile(Profile profile, IReadOnlyDictionary<Guid, MatchResult> results)
-    {
-        var named = Normalized(profile);
-        return named.LastGame is Guid last && !results.ContainsKey(last) ? named with { LastGame = null } : named;
-    }
+    private static Profile RetainedProfile(Profile profile, IReadOnlyDictionary<Guid, MatchResult> results) =>
+        profile.LastGame is Guid last && !results.ContainsKey(last) ? profile with { LastGame = null } : profile;
 
     // Старые профили не содержат имени. Оно выводится из идентификатора, чтобы ничего не выдумывать.
     private static Profile Normalized(Profile profile) =>
@@ -68,15 +69,23 @@ public sealed class JsonUsers(string directory, int recentResults = ServerOption
 
     private static void Validate(Data data)
     {
-        Guard.Data(!(data.Users == null || data.Results == null), "Missing users or results");
-        var ids = new HashSet<string>();
+        Guard.Data(data is { Users: not null, Results: not null }, "Missing users or results");
+        var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (hash, profile) in data.Users)
-            Guard.Data(!(hash.Length != 64 || !hash.All(Uri.IsHexDigit) || profile == null || profile.Rating < 0 ||
-                !Guid.TryParseExact(profile.Id, "N", out _) || !ids.Add(profile.Id) ||
-                (profile.Name is { Length: > 0 } name && !DisplayName.IsValid(name))), "Invalid user profile");
+        {
+            const string invalid = "Invalid user profile";
+            Guard.Data(hash.Length == 64 && hash.All(Uri.IsHexDigit), invalid);
+            Guard.Data(profile is { Rating: >= 0 }, invalid);
+            Guard.Data(Guid.TryParseExact(profile.Id, "N", out _) && ids.Add(profile.Id), invalid);
+            Guard.Data(string.IsNullOrEmpty(profile.Name) || DisplayName.IsValid(profile.Name), invalid);
+        }
         foreach (var (id, result) in data.Results)
-            Guard.Data(!(id == Guid.Empty || result?.Players == null || result.ScoreA < 0 || result.ScoreB < 0 ||
-                result.Players.Any(p => p == null || !ids.Contains(p.Player) || p.Kills < 0 || p.Deaths < 0)), "Invalid match result");
+        {
+            Guard.Data(id != Guid.Empty && result is { Players: not null, ScoreA: >= 0, ScoreB: >= 0 },
+                "Invalid match result");
+            Guard.Data(result.Players.All(p => p is { Kills: >= 0, Deaths: >= 0 } && ids.Contains(p.Player)),
+                "Invalid match result");
+        }
     }
 
     public Profile? Find(string tokenHash) => _data.Users.GetValueOrDefault(tokenHash);
@@ -100,7 +109,7 @@ public sealed class JsonUsers(string directory, int recentResults = ServerOption
         {
             var current = _data.Users.GetValueOrDefault(tokenHash);
             if (current is null) return null;
-            var renamed = Normalized(current) with { Name = DisplayName.For(current.Id, name) };
+            var renamed = current with { Name = DisplayName.For(current.Id, name) };
             Commit(_data with { Users = new(_data.Users) { [tokenHash] = renamed } });
             return renamed;
         }
@@ -109,19 +118,25 @@ public sealed class JsonUsers(string directory, int recentResults = ServerOption
     public bool Closed(Guid game)
     {
         var data = _data;
-        return data.Results.ContainsKey(game) || data.PendingCleanup?.Contains(game) == true;
+        return data.Results.ContainsKey(game) || data.Pending.Contains(game);
     }
 
-    public void Abort(Guid game)
+    public void Abort(Guid game) => CloseOnce(game, static data => data);
+
+    private void CloseOnce(Guid game, Func<Data, Data> finish)
     {
         lock (_writer)
-            if (!Closed(game)) Commit(_data with { PendingCleanup = new(_data.PendingCleanup ?? []) { game } });
+        {
+            if (Closed(game)) return;
+            var next = finish(_data);
+            Commit(next with { PendingCleanup = new(_data.Pending) { game } });
+        }
     }
 
     public void ReconcileSnapshots(IReadOnlySet<Guid> remaining)
     {
         lock (_writer)
-            _data = _data with { PendingCleanup = (_data.PendingCleanup ?? []).Where(remaining.Contains).ToHashSet() };
+            _data = _data with { PendingCleanup = _data.Pending.Where(remaining.Contains).ToHashSet() };
     }
 
     // После удаления снимков отметка не нужна. На диск изменение попадёт со следующей записью.
@@ -129,32 +144,26 @@ public sealed class JsonUsers(string directory, int recentResults = ServerOption
     {
         lock (_writer)
         {
-            var pending = new HashSet<Guid>(_data.PendingCleanup ?? []);
+            var pending = new HashSet<Guid>(_data.Pending);
             pending.Remove(game);
             _data = _data with { PendingCleanup = pending };
         }
     }
 
-    public void Complete(Guid game, MatchResult result, IReadOnlyDictionary<string, int> changes)
-    {
-        lock (_writer)
+    public void Complete(Guid game, MatchResult result, IReadOnlyDictionary<string, int> changes) =>
+        CloseOnce(game, data =>
         {
-            if (Closed(game)) return;
-            var users = new Dictionary<string, Profile>(_data.Users);
-            var results = _data.Results.TakeLast(recentResults - 1).ToDictionary();
+            var results = data.Results.TakeLast(recentResults - 1).ToDictionary();
             results.Add(game, result);
             var scores = new Dictionary<string, int>(changes);
-            foreach (var (key, profile) in _data.Users)
-            {
-                if (scores.Remove(profile.Id, out var delta))
-                    users[key] = profile with { Rating = Math.Max(0, checked(profile.Rating + delta)), LastGame = game };
-                else
-                    users[key] = RetainedProfile(profile, results);
-            }
-            Guard.Data(!(scores.Count != 0), "Unknown player");
-            Commit(_data with { Users = users, Results = results, PendingCleanup = new(_data.PendingCleanup ?? []) { game } });
-        }
-    }
+            var users = data.Users.ToDictionary(pair => pair.Key, pair => Update(pair.Value));
+            Guard.Data(scores.Count == 0, "Unknown player");
+            return data with { Users = users, Results = results };
+
+            Profile Update(Profile profile) => scores.Remove(profile.Id, out var delta)
+                ? profile with { Rating = Math.Max(0, checked(profile.Rating + delta)), LastGame = game }
+                : RetainedProfile(profile, results);
+        });
 
     private void Commit(Data next)
     {
