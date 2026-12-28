@@ -56,6 +56,46 @@ public sealed partial class ServerTests : IDisposable
     }
 
     [Fact]
+    public async Task RouterPreservesErrorPriorityAndDoesNotMutateRoomsOnFailure()
+    {
+        await using var server = Make();
+        var token = await server.Register();
+        var link = (await server.Connect(token))!;
+        async Task<string> Error(Request request) =>
+            Assert.IsType<Failure>(await server.Send(link, request)).Error;
+
+        Assert.Equal("invalid-request", await Error(new(null!)));
+        Assert.Equal("invalid-request", await Error(new("create")));
+        Assert.Equal("invalid-request", await Error(new("create", Size: 0)));
+        Assert.Equal("invalid-request", await Error(new("join")));
+        Assert.Equal("room-unavailable", await Error(new("join", Guid.Empty)));
+        Assert.Equal("no-game", await Error(new("act")));
+        Assert.Null(Assert.IsType<PlayerInfo>(await server.Send(link, new("me"))).Result);
+        Assert.Empty(await Rooms(server, link));
+
+        await server.Send(link, new("create", Size: 2));
+        Assert.Equal("already-participating", await Error(new("join")));
+        Assert.Equal("already-participating", await Error(new("create")));
+        var replacement = (await server.Connect(token))!;
+        Assert.Equal("session-expired", await Error(new("join")));
+        Assert.Equal("session-expired", await Error(new(null!)));
+        Assert.Single(await Rooms(server, replacement));
+    }
+
+    [Fact]
+    public void RenameDoesNotWriteForUnknownTokenAndPersistsForKnownToken()
+    {
+        var users = new JsonUsers(_dir.FullName);
+        var hash = new string('A', 64);
+        Assert.Null(users.Rename(hash, ""));
+        Assert.False(File.Exists(Path.Combine(_dir.FullName, "users.json")));
+        var profile = users.Register(hash, 1000);
+        Assert.Equal(profile.Id, users.Rename(hash, "Пилот")!.Id);
+        Assert.Throws<ArgumentException>(() => users.Rename(hash, ""));
+        Assert.Equal("Пилот", new JsonUsers(_dir.FullName).Find(hash)!.Name);
+    }
+
+    [Fact]
     public async Task LastSeatIsExclusiveAndStaleDisconnectCannotRemoveNewConnection()
     {
         await using var server = Make();

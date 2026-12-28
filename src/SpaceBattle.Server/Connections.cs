@@ -12,6 +12,17 @@ public sealed class Connection(string player, string tokenHash)
     internal void Close() => _closed = true;
 }
 
+internal static class ProfileLookup
+{
+    // Неизвестный токен не должен менять ни профиль, ни активное соединение.
+    internal static T? WithProfile<T>(this IUserRepository users, string hash, Func<Profile, T> apply)
+    {
+        var user = users.Find(hash);
+        if (user is null) return default;
+        return apply(user);
+    }
+}
+
 internal sealed class Connections(IUserRepository users, int initialRating)
 {
     private readonly Dictionary<string, Connection> _active = [];
@@ -24,15 +35,16 @@ internal sealed class Connections(IUserRepository users, int initialRating)
         return token;
     }
 
-    internal Connection? Connect(string token, out Connection? previous)
+    internal (Connection? Link, Connection? Previous) Connect(string token)
     {
-        previous = null;
         var hash = Hash(token);
-        var user = users.Find(hash);
-        if (user == null) return null;
-        previous = _active.GetValueOrDefault(user.Id);
-        previous?.Close();
-        return _active[user.Id] = new Connection(user.Id, hash);
+        return users.WithProfile<(Connection?, Connection?)>(hash, user =>
+        {
+            var previous = _active.GetValueOrDefault(user.Id);
+            var link = new Connection(user.Id, hash);
+            _active[user.Id] = link;
+            return (link, previous);
+        });
     }
 
     internal bool Current(Connection link) => _active.GetValueOrDefault(link.Player) == link;

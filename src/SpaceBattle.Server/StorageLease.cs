@@ -24,10 +24,7 @@ public sealed class StorageLease : IDisposable
                 if (lastError != error.HResult)
                 {
                     lastError = error.HResult;
-                    var busy = OperatingSystem.IsWindows() ? (error.HResult & 0xffff) is 32 or 33
-                        : error.HResult == (OperatingSystem.IsMacOS() ? 35 : 11);
-                    var reason = busy ? "Active writer" : "Storage error";
-                    Console.Error.WriteLine($"{reason}, retrying {directory} ({error.HResult}): {error.Message}");
+                    Console.Error.WriteLine($"Cannot acquire writer.lock, retrying {directory} ({error.HResult}): {error.Message}");
                 }
                 await Task.Delay(retryMilliseconds, token);
             }

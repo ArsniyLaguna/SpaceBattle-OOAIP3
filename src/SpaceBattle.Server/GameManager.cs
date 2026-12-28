@@ -8,16 +8,43 @@ internal sealed class GameManager(CommandProcessor main, IUserRepository users, 
     private readonly Dictionary<string, GameSession> _playing = [];
     private readonly Dictionary<string, Guid> _aborted = [];
     private readonly Dictionary<Guid, Task> _loops = [];
-    private readonly CancellationTokenSource _stop = CancellationTokenSource.CreateLinkedTokenSource(
-        lifetime?.ApplicationStopping ?? CancellationToken.None);
+    private readonly HostSignals _host = new(lifetime);
+
+    // На все восстановленные матчи приходится одна подписка на запуск сервера.
+    private sealed class HostSignals : IDisposable
+    {
+        private readonly CancellationTokenRegistration _registration;
+        internal Task Started { get; }
+        internal CancellationTokenSource Stop { get; }
+
+        internal HostSignals(IHostApplicationLifetime? host)
+        {
+            if (host is null)
+            {
+                Started = Task.CompletedTask;
+                Stop = new();
+                return;
+            }
+            Stop = CancellationTokenSource.CreateLinkedTokenSource(host.ApplicationStopping);
+            var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _registration = host.ApplicationStarted.Register(() => ready.TrySetResult());
+            Started = ready.Task;
+        }
+
+        public void Dispose()
+        {
+            _registration.Dispose();
+            Stop.Dispose();
+        }
+    }
 
     internal GameSession? Current(string player) => _playing.GetValueOrDefault(player);
     internal Guid? Aborted(string player) => _aborted.FindId(player);
 
-    internal Task<bool> Start(NewGame game)
+    internal Task<object> Start(NewGame game)
     {
         CheckAvailable(game.Id, game.Players);
-        var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
             var session = new GameSession(game, store, options.QueueCapacity);
@@ -27,7 +54,7 @@ internal sealed class GameManager(CommandProcessor main, IUserRepository users, 
         {
             logger.LogError(ex, "Cannot create game {Game}", game.Id);
             foreach (var player in game.Players) _aborted[player] = game.Id;
-            return Task.FromResult(false);
+            return CommandRouter.Reply(StartFailed);
         }
         return started.Task;
     }
@@ -41,7 +68,7 @@ internal sealed class GameManager(CommandProcessor main, IUserRepository users, 
 
     private void CheckAvailable(Guid id, IEnumerable<string> players)
     {
-        Guard.State(!_stop.IsCancellationRequested && !_loops.ContainsKey(id) && !players.Any(_playing.ContainsKey), "Conflicting session");
+        Guard.State(!_host.Stop.IsCancellationRequested && !_loops.ContainsKey(id) && !players.Any(_playing.ContainsKey), "Conflicting session");
     }
 
     private void Attach(GameSession game, Func<Task> run)
@@ -58,34 +85,31 @@ internal sealed class GameManager(CommandProcessor main, IUserRepository users, 
     private async Task ReconnectWindow()
     {
         if (options.ReconnectSeconds == 0) return;
-        if (lifetime != null)
-        {
-            var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            using var registration = lifetime.ApplicationStarted.Register(() => ready.TrySetResult());
-            await ready.Task.WaitAsync(_stop.Token);
-        }
-        await Task.Delay(TimeSpan.FromSeconds(options.ReconnectSeconds), _stop.Token);
+        await _host.Started.WaitAsync(_host.Stop.Token);
+        await Task.Delay(TimeSpan.FromSeconds(options.ReconnectSeconds), _host.Stop.Token);
     }
 
     private static Task Ready() => Task.CompletedTask;
 
-    private async Task StartNew(GameSession game, TaskCompletionSource<bool> started)
+    private static readonly Failure StartFailed = new("match-aborted");
+
+    private async Task StartNew(GameSession game, TaskCompletionSource<object> started)
     {
         try
         {
             await Run(game, async () =>
             {
                 await game.Initialize();
-                started.TrySetResult(true);
+                started.TrySetResult(new { game = game.Id });
             });
         }
-        finally { started.TrySetResult(false); }
+        finally { started.TrySetResult(StartFailed); }
     }
 
     private async Task Play(GameSession game)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(options.TickMilliseconds));
-        while (game.Result == null && await timer.WaitForNextTickAsync(_stop.Token))
+        while (game.Result == null && await timer.WaitForNextTickAsync(_host.Stop.Token))
             await game.Advance();
     }
 
@@ -102,7 +126,7 @@ internal sealed class GameManager(CommandProcessor main, IUserRepository users, 
     private async Task Run(GameSession game, Func<Task> prepare)
     {
         try { await PrepareAndPlay(game, prepare); }
-        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { return; }
+        catch (OperationCanceledException) when (_host.Stop.IsCancellationRequested) { return; }
         catch (Exception ex)
         {
             logger.LogError(ex, "Game {Game} aborted", game.Id);
@@ -112,8 +136,8 @@ internal sealed class GameManager(CommandProcessor main, IUserRepository users, 
             return;
         }
 
-        try { await _publisher.Publish(game.Id, game.Result!, _stop.Token); }
-        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { return; }
+        try { await _publisher.Publish(game.Id, game.Result!, _host.Stop.Token); }
+        catch (OperationCanceledException) when (_host.Stop.IsCancellationRequested) { return; }
         catch (Exception ex)
         {
             // До восстановления нельзя перезаписать последний результат участников новым матчем.
@@ -142,9 +166,9 @@ internal sealed class GameManager(CommandProcessor main, IUserRepository users, 
 
     internal async Task Stop()
     {
-        _stop.Cancel();
+        _host.Stop.Cancel();
         var loops = await main.EnqueueAsync(() => _loops.Values.ToArray());
         await Task.WhenAll(loops);
-        _stop.Dispose();
+        _host.Dispose();
     }
 }

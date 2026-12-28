@@ -7,7 +7,7 @@ public sealed class MatchServer : IAsyncDisposable
     private readonly Rooms _rooms = new();
     private readonly GameManager _games;
     private readonly GameRecovery _recovery;
-    private readonly CommandRouter _router;
+    private readonly CommandRouter.Handler _route;
     private bool _restored;
     private readonly HashSet<Task> _registrations = [];
     private readonly SemaphoreSlim _register = new(1);
@@ -22,7 +22,8 @@ public sealed class MatchServer : IAsyncDisposable
         _connections = new(users, options.InitialRating);
         _games = new(_main, users, store, options, logger, lifetime);
         _recovery = new(store, users, _games, logger, _main);
-        _router = new ServerCommands(_rooms, _games, users, modes, _recovery).CreateRouter();
+        var router = new ServerCommands(_rooms, _games, users, modes, _recovery).CreateRouter();
+        _route = CommandRouter.Require((link, _) => _connections.Current(link), "session-expired", router.Route);
     }
 
     public Task Restore() => _main.EnqueueAsync(() =>
@@ -50,8 +51,12 @@ public sealed class MatchServer : IAsyncDisposable
 
     public Task<Connection?> Connect(string token) => _main.Submit(async () =>
     {
-        var link = _connections.Connect(token, out var previous);
-        if (previous != null) await CancelOrder(previous);
+        var (link, previous) = _connections.Connect(token);
+        if (previous != null)
+        {
+            previous.Close();
+            await CancelOrder(previous);
+        }
         return link;
     }).Unwrap();
 
@@ -67,8 +72,7 @@ public sealed class MatchServer : IAsyncDisposable
         _games.Current(link.Player)?.CancelOrder(link.Player) ?? Task.CompletedTask;
 
     public Task<object> Send(Connection link, Request request) =>
-        _main.Submit(() => _connections.Current(link)
-            ? _router.Route(link, request) : CommandRouter.Reply(new Failure("session-expired"))).Unwrap();
+        _main.Submit(() => _route(link, request)).Unwrap();
 
     public async ValueTask DisposeAsync()
     {

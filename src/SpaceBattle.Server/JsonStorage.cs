@@ -107,11 +107,12 @@ public sealed class JsonUsers(string directory, int recentResults = ServerOption
     {
         lock (_writer)
         {
-            var current = _data.Users.GetValueOrDefault(tokenHash);
-            if (current is null) return null;
-            var renamed = current with { Name = DisplayName.For(current.Id, name) };
-            Commit(_data with { Users = new(_data.Users) { [tokenHash] = renamed } });
-            return renamed;
+            return this.WithProfile(tokenHash, current =>
+            {
+                var renamed = current with { Name = DisplayName.For(current.Id, name) };
+                Commit(_data with { Users = new(_data.Users) { [tokenHash] = renamed } });
+                return renamed;
+            });
         }
     }
 

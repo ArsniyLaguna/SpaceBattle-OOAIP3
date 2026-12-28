@@ -31,6 +31,7 @@ public interface IUserRepository
 {
     Profile Register(string tokenHash, int initialRating, string? name = null);
     Profile? Find(string tokenHash);
+    // Guid.Empty означает отсутствие игры и всегда даёт null.
     MatchResult? Result(Guid game);
     void Abort(Guid game);
     bool Closed(Guid game);

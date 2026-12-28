@@ -9,7 +9,13 @@ internal sealed class GameSession
     private Intent[] _pending;
     private bool _ready;
     private readonly Dictionary<string, Receipt> _last;
-    private static readonly OrderedChecks<(GameSession Session, Connection Link, Request Request), Failure> AdmissionRules = new(
+    private readonly record struct Input(GameSession Session, Connection Link, Request Request);
+    private static readonly (Predicate<Input>, Failure) Inactive = (
+        static input => !input.Session._ready || input.Link.Closed || input.Session.Result != null ||
+            !input.Session.Players.Contains(input.Link.Player), new("inactive"));
+    private static readonly OrderedChecks<Input, Failure> ObservationRules = new(Inactive);
+    private static readonly OrderedChecks<Input, Failure> AdmissionRules = new(
+        Inactive,
         (static input => input.Request.Game != input.Session.Id || input.Request.Tick != input.Session.Elapsed + 1,
             new("stale-game-or-tick")),
         (static input => input.Request.Action is not { } action || !Enum.IsDefined(action),
@@ -80,28 +86,29 @@ internal sealed class GameSession
         catch (System.Threading.Channels.ChannelClosedException) { /* Матч уже остановлен. */ }
     }
 
-    public Task<object> Observe(Connection link) => Dispatch(link,
-        () => new View(Id, _match.Observe(), _last.GetValueOrDefault(link.Player)));
+    public Task<object> Observe(Connection link, Request request) =>
+        Dispatch(new(this, link, request), ObservationRules, static input =>
+            new View(input.Session.Id, input.Session._match.Observe(), input.Session._last.GetValueOrDefault(input.Link.Player)));
 
-    public Task<object> Act(Connection link, Request request) => Dispatch(link, () =>
+    public Task<object> Act(Connection link, Request request) =>
+        Dispatch(new(this, link, request), AdmissionRules, static input => input.Session.QueueOrder(input.Link, input.Request));
+
+    private object QueueOrder(Connection link, Request request)
     {
-        var rejection = AdmissionRules.FirstFailure((this, link, request));
-        if (rejection is not null) return rejection;
         try { Commit([.. _pending, new(link.Player, request.Action!.Value)]); }
         catch (Exception ex) when (StorageError.IsTransient(ex))
         {
             return new Failure("storage-unavailable");
         }
         return new { queued = request.Tick };
-    });
+    }
 
-    private Task<object> Dispatch(Connection client, Func<object> run) => _queue.Submit<object>(() =>
-        !_ready || client.Closed || _match.Faulted || Result != null || !Players.Contains(client.Player)
-            ? new Failure("inactive") : run());
+    private Task<object> Dispatch(Input input, OrderedChecks<Input, Failure> rules, Func<Input, object> run) =>
+        _queue.Submit(() => rules.FirstFailure(input) is { } rejection ? rejection : run(input));
 
     public Task Advance() => _queue.EnqueueAsync(() =>
     {
-        // При ошибке записи очередь уже может содержать следующие запросы.
+        // При ошибке такта или записи _ready останется false для запросов в очереди.
         _ready = false;
         Execute(_match, _pending, _last);
         Commit([]);

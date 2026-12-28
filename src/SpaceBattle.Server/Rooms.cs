@@ -24,14 +24,14 @@ internal sealed class Rooms
         return id;
     }
 
-    internal async Task<object> Join(Guid id, string player, Func<NewGame, Task<bool>> start)
+    internal Task<object> Join(Guid id, string player, Func<NewGame, Task<object>> start)
     {
-        if (!_rooms.TryGetValue(id, out var room)) return new Failure("room-unavailable");
+        if (!_rooms.TryGetValue(id, out var room)) return CommandRouter.Reply(new Failure("room-unavailable"));
         if (room.Players.Count + 1 < 2 * room.Settings.Rules.TeamSize)
         {
             room.Players.Add(player);
             _waiting.Add(player, id);
-            return new { room = id };
+            return CommandRouter.Reply(new { room = id });
         }
         // Заполненная комната закрывается и при отмене запуска.
         var players = room.Players.Append(player).ToArray();
@@ -39,7 +39,7 @@ internal sealed class Rooms
         var started = start(new(id, room.Settings, players, Random.Shared.Next()));
         foreach (var member in room.Players) _waiting.Remove(member);
         _rooms.Remove(id);
-        return await started ? new { game = id } : new Failure("match-aborted");
+        return started;
     }
 
     internal bool Leave(string player)

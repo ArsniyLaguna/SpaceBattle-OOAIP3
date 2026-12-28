@@ -12,28 +12,30 @@ internal sealed class ServerCommands(Rooms rooms, GameManager games, IUserReposi
         router.Register("rooms", (_, _) => Reply(rooms.List()));
         router.Register("modes", (_, _) => Reply(settings.Keys.ToArray()));
         router.Register("leave", (link, _) => Reply(new { left = rooms.Leave(link.Player) }));
-        router.Register("create", Free((player, request) => Reply(
-            request.Size is int size && settings.TryGetValue(size, out var choice)
-                ? new { room = rooms.Create(player, choice) } : new Failure("invalid-request"))));
-        router.Register("join", Free((player, request) => request.Room is Guid id
-            ? rooms.Join(id, player, games.Start) : Reply(new Failure("invalid-request"))));
-        router.Register("state", InGame(static (game, link, _) => game.Observe(link)));
+        // Размеры режимов положительны. Ноль при отсутствии size не найдётся.
+        router.Register("create", Free(With<Settings>(
+            (_, request) => settings.GetValueOrDefault(request.Size.GetValueOrDefault()), "invalid-request",
+            (choice, link, _) => Reply(new { room = rooms.Create(link.Player, choice) }))));
+        router.Register("join", Free(Require(static (_, request) => request.Room.HasValue, "invalid-request",
+            (link, request) => rooms.Join(request.Room!.Value, link.Player, games.Start))));
+        router.Register("state", InGame(static (game, link, request) => game.Observe(link, request)));
         router.Register("act", InGame(static (game, link, request) => game.Act(link, request)));
         return router;
     }
 
-    private Func<Connection, Request, Task<object>> InGame(Func<GameSession, Connection, Request, Task<object>> handler) =>
-        (link, request) => games.Current(link.Player) is { } game
-            ? handler(game, link, request) : Reply(new Failure("no-game"));
+    private Handler InGame(Func<GameSession, Connection, Request, Task<object>> handler) =>
+        With<GameSession>((link, _) => games.Current(link.Player), "no-game", handler);
 
-    private Func<Connection, Request, Task<object>> Free(Func<string, Request, Task<object>> handler) =>
-        (link, request) => recovery.Reserved(link.Player) || rooms.Contains(link.Player) || games.Current(link.Player) != null
-            ? Reply(new Failure("already-participating")) : handler(link.Player, request);
+    private Handler Free(Handler handler) =>
+        Require((link, _) => !Participating(link.Player), "already-participating", handler);
+
+    private bool Participating(string player) =>
+        recovery.Reserved(player) || rooms.Contains(player) || games.Current(player) != null;
 
     private PlayerInfo Info(Connection link)
     {
         var profile = users.Find(link.TokenHash)!;
         return new(profile, rooms.Current(link.Player), games.Current(link.Player)?.Id ?? recovery.Pending(link.Player),
-            profile.LastGame is Guid last ? users.Result(last) : null, games.Aborted(link.Player));
+            users.Result(profile.LastGame.GetValueOrDefault()), games.Aborted(link.Player));
     }
 }

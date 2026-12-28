@@ -15,6 +15,11 @@ public static class DisplayName
     /// <summary>Имя из запроса либо значение по умолчанию из идентификатора профиля.</summary>
     public static string For(string playerId, string? requested) =>
         requested is null ? Default(playerId)
-        : IsValid(requested) ? requested
-        : throw new ArgumentException("Некорректное имя игрока.", nameof(requested));
+        : ValidateRequested(requested);
+
+    private static string ValidateRequested(string requested)
+    {
+        Guard.Argument(IsValid(requested), "Некорректное имя игрока.", nameof(requested));
+        return requested;
+    }
 }

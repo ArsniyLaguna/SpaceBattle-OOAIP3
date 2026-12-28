@@ -148,7 +148,7 @@ public sealed class JsonCheckpoints : ICheckpoints
         try
         {
             var entry = JsonSerializer.Deserialize<Envelope>(File.ReadAllBytes(path));
-            if (entry?.Payload is null || (digest is not null && entry.Digest != digest))
+            if (entry is not { Payload: not null } || (digest is not null && entry.Digest != digest))
                 return null;
             return Convert.ToHexString(SHA256.HashData(entry.Payload)) == entry.Digest ? entry : null;
         }
