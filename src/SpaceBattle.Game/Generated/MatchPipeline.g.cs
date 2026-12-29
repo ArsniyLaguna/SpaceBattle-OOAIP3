@@ -10,9 +10,9 @@ internal static class MatchPipeline
         static tick => tick.ExecuteOrders(),
         static tick => tick.AdvanceProjectiles(),
         static tick => tick.TickClock(),
-        When(static tick => tick.Elapsed % tick.Rules.MeteorInterval == 0, static tick => tick.ApplyMeteor()),
+        When(static tick => tick.MeteorDue, static tick => tick.ApplyMeteor()),
         static tick => tick.DeliverSupplies(),
-        When(static tick => tick.Elapsed == tick.Rules.Duration, static tick => tick.RecordResult())
+        When(static tick => tick.TimeExpired, static tick => tick.RecordResult())
     ];
 
     public static void Run(MatchTickContext tick)

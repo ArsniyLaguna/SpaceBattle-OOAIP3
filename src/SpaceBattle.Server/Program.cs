@@ -20,13 +20,14 @@ namespace SpaceBattle.Server
                 lobby => options with { TeamSizes = lobby.TeamSizes }, () => options);
             var rules = SettingsFile.BuiltIn<GameSettings>("match.json").Match;
             var map = SettingsFile.BuiltIn<MapSettings>("map.json");
+            builder.WebHost.ConfigureKestrel(server => server.Limits.MaxRequestBodySize = options.MessageBytes);
             builder.Services.AddSingleton(options);
             var lease = await StorageLease.Acquire(options.DataDirectory,
                 builder.Configuration.GetValue<int>("standbyRetryMs"), CancellationToken.None);
             builder.Services.AddSingleton(_ => lease);
             builder.Services.AddSingleton(new Settings(rules, map.Obstacles, map.Id));
-            builder.Services.AddSingleton<IUserRepository>(_ => new JsonUsers(options.DataDirectory, options.RecentResults));
-            builder.Services.AddSingleton<ICheckpoints>(_ => new JsonCheckpoints(options.DataDirectory));
+            builder.Services.AddSingleton<IUserRepository>(_ => new JsonUsers(options.DataDirectory));
+            builder.Services.AddSingleton<ICheckpoints>(sp => new JsonCheckpoints(options.DataDirectory, sp.GetRequiredService<ILogger<JsonCheckpoints>>()));
             builder.Services.AddSingleton<MatchServer>();
             var app = builder.Build();
             MatchServer server;
@@ -48,6 +49,11 @@ namespace SpaceBattle.Server
                 try { return Results.Ok(new { token = await server.Register(name) }); }
                 catch (ArgumentException) { return Results.BadRequest(new Failure("invalid-name")); }
                 catch (QueueUnavailableException) { return Results.StatusCode(503); }
+                catch (Exception error) when (StorageError.IsTransient(error))
+                {
+                    app.Logger.LogWarning(error, "Registration storage unavailable");
+                    return Results.Json(new Failure("storage-unavailable"), statusCode: 503);
+                }
             });
             app.MapGet("/play", (HttpContext http) => SocketApi.Handle(http, server, options, app.Lifetime.ApplicationStopping));
             return app;

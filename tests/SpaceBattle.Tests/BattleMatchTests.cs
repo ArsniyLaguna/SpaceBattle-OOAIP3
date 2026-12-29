@@ -125,7 +125,7 @@ public class BattleMatchTests
     [Fact]
     public void EnemyTorpedoKillsScoresAndRespawns()
     {
-        var game = New(Rules with { Width = 5 });
+        var game = New(Rules with { Width = 5, TorpedoSpeed = 1 });
         Act(game, "A", PlayerAction.Fire);
         var events = game.Tick();
         Assert.Contains(events, e => e.Kind == "destroyed" && e.Player == "B");

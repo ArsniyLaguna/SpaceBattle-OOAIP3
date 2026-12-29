@@ -99,6 +99,7 @@ internal sealed class GameManager(CommandProcessor main, IUserRepository users, 
         {
             await Run(game, async () =>
             {
+                users.Begin(game.Id, game.Players);
                 await game.Initialize();
                 started.TrySetResult(new { game = game.Id });
             });
@@ -106,49 +107,49 @@ internal sealed class GameManager(CommandProcessor main, IUserRepository users, 
         finally { started.TrySetResult(StartFailed); }
     }
 
-    private async Task Play(GameSession game)
-    {
-        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(options.TickMilliseconds));
-        while (game.Result == null && await timer.WaitForNextTickAsync(_host.Stop.Token))
-            await game.Advance();
-    }
-
-    private async Task PrepareAndPlay(GameSession game, Func<Task> prepare)
+    private async Task Play(GameSession game, Func<Task> prepare)
     {
         try
         {
             await prepare();
-            await Play(game);
+            // При переносе сохраняем частоту матча, включая старые игры на 1 Гц.
+            var secondMs = (double)options.TickMilliseconds * options.TicksPerSecond;
+            using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(secondMs / game.TicksPerSecond));
+            while (game.Result == null && await timer.WaitForNextTickAsync(_host.Stop.Token))
+                await game.Advance();
         }
         finally { await game.Stop(); }
     }
 
     private async Task Run(GameSession game, Func<Task> prepare)
     {
-        try { await PrepareAndPlay(game, prepare); }
+        try { await Play(game, prepare); }
         catch (OperationCanceledException) when (_host.Stop.IsCancellationRequested) { return; }
         catch (Exception ex)
         {
             logger.LogError(ex, "Game {Game} aborted", game.Id);
-            try { users.Abort(game.Id); }
-            catch (Exception error) { logger.LogError(error, "Cannot record abort {Game}", game.Id); }
-            await Release(game, player => _aborted[player] = game.Id);
+            await Close(game, _publisher.Abort(game.Id, _host.Stop.Token),
+                player => _aborted[player] = game.Id);
             return;
         }
 
-        try { await _publisher.Publish(game.Id, game.Result!, _host.Stop.Token); }
-        catch (OperationCanceledException) when (_host.Stop.IsCancellationRequested) { return; }
-        catch (Exception ex)
-        {
-            // До восстановления нельзя перезаписать последний результат участников новым матчем.
-            logger.LogError(ex, "Result {Game} pending until restart", game.Id);
-            return;
-        }
-        logger.LogInformation("Game {Game} finished {A}:{B}", game.Id, game.Result!.ScoreA, game.Result.ScoreB);
-        await Release(game);
+        await Close(game, _publisher.Publish(game.Id, game.Result!, _host.Stop.Token));
     }
 
-    private async Task Release(GameSession game, Action<string>? onAbort = null)
+    // Участники остаются заняты до подтверждения результата или отмены.
+    private async Task Close(GameSession game, Task persistence, Action<string>? onAbort = null)
+    {
+        try { await persistence; }
+        catch (OperationCanceledException) when (_host.Stop.IsCancellationRequested) { return; }
+        catch (Exception error)
+        {
+            logger.LogError(error, "Game closure {Game} pending until restart", game.Id);
+            return;
+        }
+        await Release(game, onAbort);
+    }
+
+    private async Task Release(GameSession game, Action<string>? onAbort)
     {
         await main.EnqueueAsync(() =>
         {

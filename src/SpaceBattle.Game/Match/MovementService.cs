@@ -29,7 +29,7 @@ internal sealed class MovementService(MatchWorld world, IDamageService damageSer
     {
         var start = ship.Position;
         var radius = world.Rules.ShipRadius;
-        var wall = world.Map.Outside(end) ? world.Map.BoundaryFraction(start, end) : null;
+        var wall = world.Map.ExitFraction(start, end);
         var obstacle = world.Map.FirstObstacle(start, end, radius);
         var nearest = world.Ships.Where(other => other != ship)
             .Select(other => (Ship: other, Hit: Geometry.HitFraction(start, end, other.Position,
@@ -56,7 +56,7 @@ internal sealed class MovementService(MatchWorld world, IDamageService damageSer
     private void HitObstacle(MatchShip ship)
     {
         ship.SpendFuel();
-        damageService.Apply(ship, world.Rules.MaxHull, null);
+        damageService.Apply(ship, world.Rules.ObstacleDamage ?? world.Rules.MaxHull, null);
     }
 
     private void Collide(MatchShip ship, MatchShip other)

@@ -4,7 +4,9 @@ public static class MatchRulesValidator
 {
     public static void Validate(this MatchRules rules)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rules.TicksPerSecond);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rules.Duration);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(rules.Duration, MatchRules.MaxDurationSeconds);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rules.TeamSize);
         ArgumentOutOfRangeException.ThrowIfLessThan(rules.Width, 5);
         ArgumentOutOfRangeException.ThrowIfLessThan(rules.Height, rules.TeamSize);
@@ -12,6 +14,8 @@ public static class MatchRulesValidator
         ArgumentOutOfRangeException.ThrowIfNotEqual(rules.MaxActionsPerPlayerPerTick, 1);
         ArgumentOutOfRangeException.ThrowIfNegative(rules.TorpedoDamage);
         ArgumentOutOfRangeException.ThrowIfNegative(rules.ScorePerDeath);
+        ArgumentOutOfRangeException.ThrowIfNegative(rules.MeteorDamage.GetValueOrDefault(), nameof(rules.MeteorDamage));
+        ArgumentOutOfRangeException.ThrowIfNegative(rules.ObstacleDamage.GetValueOrDefault(), nameof(rules.ObstacleDamage));
         ArgumentOutOfRangeException.ThrowIfNegative(rules.CollisionDamage.GetValueOrDefault(), nameof(rules.CollisionDamage));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rules.MeteorInterval);
         ArgumentOutOfRangeException.ThrowIfNegative(rules.MeteorRadius);
@@ -42,12 +46,14 @@ public static class MatchRulesValidator
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(rules.DeliverySeconds);
         ArgumentOutOfRangeException.ThrowIfNegative(rules.DeliveryCooldown);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(rules.DeliverySeconds, int.MaxValue - rules.Duration);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(rules.DeliveryCooldown, int.MaxValue - rules.Duration);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(rules.DeliverySeconds, int.MaxValue / rules.TicksPerSecond - rules.Duration);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(rules.DeliveryCooldown, int.MaxValue / rules.TicksPerSecond - rules.Duration);
+
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(rules.MeteorInterval, int.MaxValue / rules.TicksPerSecond);
 
         // Один приказ может поразить сразу всю команду, как и один метеорит.
         // Широкая арифметика нужна для самой проверки предельных настроек.
-        var orders = (System.Numerics.BigInteger)2 * rules.TeamSize * rules.MaxActionsPerPlayerPerTick * rules.Duration;
+        var orders = (System.Numerics.BigInteger)2 * rules.TeamSize * rules.MaxActionsPerPlayerPerTick * rules.Duration * rules.TicksPerSecond;
         var deaths = (orders + rules.Duration / rules.MeteorInterval) * rules.TeamSize;
         var largestCounter = deaths * Math.Max(1, rules.ScorePerDeath);
         Guard.Range(largestCounter <= int.MaxValue, nameof(rules.ScorePerDeath),
@@ -57,7 +63,7 @@ public static class MatchRulesValidator
     private static void ValidateGeometry(MatchRules rules)
     {
         Speed(rules.ShipSpeed, nameof(rules.ShipSpeed));
-        Speed(rules.TorpedoSpeed, nameof(rules.TorpedoSpeed));
+        Speed(rules.TorpedoStep(), nameof(rules.TorpedoSpeed));
         Guard.Range(rules.TurnDegrees is > 0 and <= 360, nameof(rules.TurnDegrees));
         Radius(rules.ShipRadius, nameof(rules.ShipRadius));
         Radius(rules.ObstacleRadius, nameof(rules.ObstacleRadius));

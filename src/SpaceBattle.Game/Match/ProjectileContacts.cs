@@ -28,7 +28,7 @@ internal sealed class ProjectileContacts(MatchWorld world, IDamageService damage
     public bool StopsOnPath(Torpedo torpedo, Cell end)
     {
         var start = torpedo.Position;
-        var boundary = world.Map.BoundaryFraction(start, end);
+        var boundary = world.Map.ExitFraction(start, end);
         var targets = world.Ships.Where(ship => ship != torpedo.Owner && torpedo.CanHit(ship, start, world.Rules.ShipRadius))
             .Select(ship => (Ship: ship, Hit: Geometry.HitFraction(start, end, ship.Position, world.Rules.ShipRadius)))
             .Where(x => x.Hit.HasValue).OrderBy(x => x.Hit).ToArray();
@@ -39,10 +39,10 @@ internal sealed class ProjectileContacts(MatchWorld world, IDamageService damage
         // Первый контакт учитывает и союзников. Урон получают только противники
         // из заранее зафиксированной группы одновременных попаданий.
         var enemiesHit = targets.Where(target => target.Ship.Team != torpedo.Owner.Team &&
-            Math.Abs(target.Hit!.Value - limit) * world.Rules.TorpedoSpeed <= SimultaneousContactDistanceTolerance);
+            Math.Abs(target.Hit!.Value - limit) * world.Rules.TorpedoStep() <= SimultaneousContactDistanceTolerance);
         foreach (var target in enemiesHit)
             damage.Apply(target.Ship, world.Rules.TorpedoDamage, torpedo.Owner);
 
-        return firstHit.HasValue || world.Map.Boundary(end);
+        return firstHit.HasValue;
     }
 }

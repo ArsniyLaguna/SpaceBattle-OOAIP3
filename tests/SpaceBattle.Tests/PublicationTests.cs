@@ -24,6 +24,8 @@ public sealed partial class ServerTests
         public Profile Register(string hash, int rating, string? name = null) => inner.Register(hash, rating, name);
         public Profile? Find(string hash) => inner.Find(hash);
         public MatchResult? Result(Guid game) => inner.Result(game);
+        public IReadOnlyDictionary<Guid, string[]> ActiveGames => inner.ActiveGames;
+        public void Begin(Guid game, string[] players) => inner.Begin(game, players);
         public void Abort(Guid game) => inner.Abort(game);
         public bool Closed(Guid game) => inner.Closed(game);
         public void Cleaned(Guid game) => inner.Cleaned(game);
@@ -67,6 +69,13 @@ public sealed partial class ServerTests
                 users.Available = true;
                 await Verify(server, winner, loser);
             }
+        }
+        if (restart)
+        {
+            // После сбоя публикации теряем маркер и один экземпляр финального снимка.
+            var folder = Path.Combine(path, "matches");
+            File.WriteAllText(CommittedSlot(folder, id), "{");
+            File.Delete(Path.Combine(folder, $"{id}.commit.json"));
         }
         await using var recovered = Make();
         await recovered.Restore();

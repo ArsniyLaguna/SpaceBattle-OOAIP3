@@ -8,7 +8,7 @@ public sealed class ProductRegressionTests
 {
     private static MatchRules Duel => GameSettings.Load(Path.Combine(AppContext.BaseDirectory, "config", "match.json")).Match with
     {
-        TeamSize = 1, TeamASpawnPoints = [new(1, 5)], TeamBSpawnPoints = [new(3, 5)]
+        TeamSize = 1, TorpedoSpeed = 1, TeamASpawnPoints = [new(1, 5)], TeamBSpawnPoints = [new(3, 5)]
     };
 
     private static BattleMatch Game(MatchRules rules) => new(["A"], ["B"], rules, _ => new(0, 0));
@@ -64,13 +64,37 @@ public sealed class ProductRegressionTests
     }
 
     [Fact]
-    public void ProjectileOnWallCannotTravelAlongIt()
+    public void ProjectileCanTravelAlongWall()
     {
         var match = Game(Duel with { TeamASpawnPoints = [new(1, 0)], TeamBSpawnPoints = [new(2, 0)] });
         match.Submit("A", PlayerAction.Fire);
         match.Tick();
-        Assert.Equal(0, match.Players[1].Deaths);
+        Assert.Equal(1, match.Players[1].Deaths);
         Assert.Equal(0, match.TorpedoCount);
+    }
+
+    [Fact]
+    public void ShotFromEdgeTravelsInwardAndDisappearsOnlyAfterLeaving()
+    {
+        var match = Game(Duel with { Width = 5, TeamASpawnPoints = [new(0, 5)], TeamBSpawnPoints = [new(3, 6)] });
+        match.Submit("A", PlayerAction.Fire);
+        for (int x = 1; x <= 4; x++)
+        {
+            match.Tick();
+            Assert.Equal(new Cell(x, 5), Assert.Single(match.Observe().Torpedoes).Position);
+        }
+        match.Tick();
+        Assert.Empty(match.Observe().Torpedoes);
+    }
+
+    [Fact]
+    public void OutwardShotFromEdgeLeavesImmediately()
+    {
+        var match = Game(Duel with { TeamASpawnPoints = [new(0, 5)], TeamAInitialHeadingDegrees = 180 });
+        match.Submit("A", PlayerAction.Fire);
+        match.Tick();
+        Assert.Empty(match.Observe().Torpedoes);
+        Assert.Equal(4, match.Players[0].Ammo);
     }
 
     [Fact]

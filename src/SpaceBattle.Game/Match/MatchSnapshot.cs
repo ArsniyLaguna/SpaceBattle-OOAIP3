@@ -21,7 +21,7 @@ public sealed partial class BattleMatch
         var match = new BattleMatch(Team(0), Team(1), state.Rules, meteorPosition, state.Obstacles);
         match._components.World.Restore(state);
         match._components.Projectiles.Restore(state.Projectiles);
-        if (match.Elapsed == state.Rules.Duration) match._components.Tick.RecordResult();
+        if (match.Elapsed == state.Rules.Ticks(state.Rules.Duration)) match._components.Tick.RecordResult();
         return match;
     }
 }

@@ -16,9 +16,8 @@ internal sealed class MatchMap
         Obstacles.Select(p => Geometry.HitFraction(start, end, p, radius + _rules.ObstacleRadius)).Min();
 
     public bool Outside(Cell p) => p.IsOutside(_rules.Width, _rules.Height);
-    public bool Boundary(Cell p) => !InsideAxis(p.X, _rules.Width) || !InsideAxis(p.Y, _rules.Height);
+    public double? ExitFraction(Cell from, Cell to) => Outside(to) ? BoundaryFraction(from, to) : null;
 
-    private static bool InsideAxis(double coordinate, int size) => coordinate > 0 && coordinate < size - 1;
     /// <summary>Доля пути до первого касания границы, либо null, если её нет.</summary>
     public double? BoundaryFraction(Cell from, Cell to) =>
         new[] { AxisContact(from.X, to.X, _rules.Width - 1), AxisContact(from.Y, to.Y, _rules.Height - 1) }.Min();

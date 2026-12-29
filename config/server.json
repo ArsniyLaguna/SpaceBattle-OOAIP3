@@ -1,12 +1,12 @@
 {
   "queueCapacity": 256,
-  "tickMilliseconds": 1000,
+  "tickMilliseconds": 200,
+  "ticksPerSecond": 5,
   "initialRating": 1000,
   "ratingStep": 15,
   "dataDirectory": "server-data",
   "reconnectSeconds": 15,
   "idleSeconds": 60,
   "messageBytes": 4096,
-  "recentResults": 5,
   "mapId": "standard"
 }

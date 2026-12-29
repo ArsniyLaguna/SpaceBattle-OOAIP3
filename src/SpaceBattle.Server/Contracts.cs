@@ -5,11 +5,8 @@ namespace SpaceBattle.Server;
 
 public sealed record LobbyOptions(int[] TeamSizes);
 public sealed record ServerOptions(int QueueCapacity, int TickMilliseconds, int[] TeamSizes,
-    int InitialRating, int RatingStep, string DataDirectory, int IdleSeconds = 60, int MessageBytes = 4096, int ReconnectSeconds = 0, int RecentResults = ServerOptions.DefaultRecentResults,
-    string MapId = MapSettings.DefaultId)
-{
-    public const int DefaultRecentResults = 5;
-}
+    int InitialRating, int RatingStep, string DataDirectory, int IdleSeconds = 60, int MessageBytes = 4096, int ReconnectSeconds = 0, int? RecentResults = null,
+    string MapId = MapSettings.DefaultId, int TicksPerSecond = 1);
 
 public sealed record Profile(string Id, int Rating, Guid? LastGame = null, string Name = "");
 public sealed record Settings(MatchRules Rules, IReadOnlyList<Cell> Obstacles, string MapId = MapSettings.DefaultId);
@@ -25,14 +22,20 @@ public sealed record Failure(string Error);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record Request(string Op, Guid? Room = null, int? Size = null,
-    PlayerAction? Action = null, Guid? Game = null, int? Tick = null);
+    PlayerAction? Action = null, Guid? Game = null, int? Tick = null, RoomRules? Rules = null);
 
 public interface IUserRepository
 {
     Profile Register(string tokenHash, int initialRating, string? name = null);
     Profile? Find(string tokenHash);
-    // Guid.Empty означает отсутствие игры и всегда даёт null.
     MatchResult? Result(Guid game);
+    (Profile Profile, MatchResult? Result) LastMatch(string tokenHash)
+    {
+        var profile = Find(tokenHash)!;
+        return (profile, Result(profile.LastGame.GetValueOrDefault()));
+    }
+    IReadOnlyDictionary<Guid, string[]> ActiveGames { get; }
+    void Begin(Guid game, string[] players);
     void Abort(Guid game);
     bool Closed(Guid game);
     void Cleaned(Guid game);
@@ -44,6 +47,9 @@ public interface IUserRepository
 public interface ICheckpoints
 {
     void Save(Checkpoint checkpoint);
+    // null — меняется только очередь. Пустой массив — завершён такт без команд.
+    void Record(Guid id, int elapsed, string[] players, Intent[]? completed, Intent[] pending,
+        Func<Checkpoint> capture) => Save(capture());
     IEnumerable<Guid> Ids();
     IEnumerable<Checkpoint> Candidates(Guid id);
     string[] Members(Guid id) => [];

@@ -41,8 +41,9 @@ try
             await Call(i, new { op="join", room });
     }
     object Order(int i) => new { op="act", game=games[i/4], tick=1, action="TurnRight" };
-    for (int i = 0; i < tokens.Count; i++)
-        if ((await Call(i, Order(i))).GetProperty("queued").GetInt32() != 1)
+    var replies = await Task.WhenAll(Enumerable.Range(0, tokens.Count).Select(i => Call(i, Order(i))));
+    foreach (var reply in replies)
+        if (reply.GetProperty("queued").GetInt32() != 1)
             throw new InvalidDataException("Приказ не принят");
     Console.WriteLine("20 queued. Остановите основной сервер. После запуска резерва нажмите Enter.");
     Console.ReadLine();
@@ -50,7 +51,7 @@ try
     for (int i = 0; i < tokens.Count; i++)
     {
         var reply = await Call(i, Order(i));
-        if (reply.GetProperty("error").GetString() != "limit")
+        if (reply.GetProperty("error").GetString() != "stale-game-or-tick")
             throw new InvalidDataException("Повтор не распознан");
     }
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));

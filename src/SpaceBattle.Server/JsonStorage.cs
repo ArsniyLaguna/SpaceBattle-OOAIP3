@@ -1,4 +1,6 @@
+using System.Collections.Immutable;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace SpaceBattle.Server;
 
@@ -52,40 +54,198 @@ internal static class GameStatus
 }
 
 // Записи последовательны. Читатели видят только полностью сохранённую версию.
-public sealed class JsonUsers(string directory, int recentResults = ServerOptions.DefaultRecentResults) : IUserRepository
+public sealed class JsonUsers(string directory) : IUserRepository
 {
-    private sealed record Data(Dictionary<string, Profile> Users, Dictionary<Guid, MatchResult> Results,
-        HashSet<Guid>? Aborted = null, HashSet<Guid>? PendingCleanup = null)
+    // Совместимость с вызовами старого сервера. Общий лимит больше не вытесняет итоги.
+    public JsonUsers(string directory, int recentResults) : this(directory) =>
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(recentResults);
+
+    private sealed record Data(ImmutableDictionary<string, Profile> Users, Dictionary<Guid, MatchResult> Results,
+        HashSet<Guid>? Aborted = null, HashSet<Guid>? PendingCleanup = null,
+        ImmutableDictionary<Guid, string[]>? Active = null, HashSet<Guid>? Settled = null, long Revision = 0)
     {
         // У старых файлов может отсутствовать список ожидающих очистки матчей.
+        internal bool NeedsRecheck { get; init; }
         internal HashSet<Guid> Pending => PendingCleanup ?? [];
     }
     private readonly object _writer = new();
     private readonly string _path = Path.Combine(directory, "users.json");
-    private volatile Data _data = Read(Path.Combine(directory, "users.json"), recentResults);
+    private volatile Data _data = Read(Path.Combine(directory, "users.json"));
 
-    private static Data Read(string file, int recentResults)
+    public IReadOnlyDictionary<Guid, string[]> ActiveGames => _data.Active ?? ImmutableDictionary<Guid, string[]>.Empty;
+
+    public void Begin(Guid game, string[] players)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(recentResults);
+        lock (_writer)
+        {
+            var active = _data.Active ?? ImmutableDictionary<Guid, string[]>.Empty;
+            Guard.Data(!Closed(game) && !active.Values.SelectMany(p => p).Intersect(players).Any(), "Conflicting game");
+            Commit(_data with { Active = active.Add(game, [.. players]) });
+        }
+    }
+
+    private static Data Read(string file)
+    {
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        var data = ReadSnapshot(file);
+        foreach (var path in Registrations(file))
+        {
+            try
+            {
+                var entry = ReadPair(path, registration: true);
+                var (key, profile) = entry.Users.Single();
+                if (data.Users.TryGetValue(key, out var existing))
+                    Guard.Data(existing.Id == profile.Id, "Conflicting registration");
+                else data = data with { Users = data.Users.Add(key, profile) };
+            }
+            catch (Exception ex) when (ex is InvalidDataException or JsonException || StorageError.IsTransient(ex))
+            {
+                Console.Error.WriteLine($"Registration unavailable: {path} ({ex.Message})");
+            }
+        }
+        Validate(data);
+        return data;
+    }
+
+    private static IEnumerable<string> Registrations(string file) =>
+        Directory.EnumerateFiles(Path.GetDirectoryName(file)!, "registration-*.json*")
+            .Where(p => p.EndsWith(".json") || p.EndsWith(".json.bak"))
+            .Select(p => p.EndsWith(".bak") ? p[..^4] : p).Distinct();
+
+    private sealed record Copy(Data Data, JsonElement Content, bool Verified);
+
+    private static void CheckUniqueFields(JsonElement value)
+    {
+        if (value.ValueKind == JsonValueKind.Array)
+            foreach (var item in value.EnumerateArray()) CheckUniqueFields(item);
+        if (value.ValueKind != JsonValueKind.Object) return;
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var field in value.EnumerateObject())
+        {
+            Guard.Data(names.Add(field.Name), "Duplicate JSON field");
+            CheckUniqueFields(field.Value);
+        }
+    }
+
+    private static Copy? ReadCopy(string path, string? registrationName)
+    {
+        string text;
+        try { text = File.ReadAllText(path); }
+        catch (FileNotFoundException) { return null; }
         try
         {
-            var data = JsonSerializer.Deserialize<Data>(File.ReadAllBytes(file)) ?? throw new InvalidDataException();
+            using var json = JsonDocument.Parse(text);
+            var root = json.RootElement;
+            Guard.Data(root.ValueKind == JsonValueKind.Object, "Expected user database");
+            CheckUniqueFields(root);
+            var verified = root.TryGetProperty("Checksum", out var checksum);
+            if (verified)
+            {
+                var fields = JsonObject.Create(root)!;
+                fields.Remove("Checksum");
+                Guard.Data(checksum.ValueKind == JsonValueKind.String &&
+                    checksum.GetString() == Digest(fields.ToJsonString()), "Invalid checksum");
+            }
+            else Guard.Data(!root.TryGetProperty("Revision", out _), "Missing checksum");
+
+            var data = root.Deserialize<Data>() ?? throw new InvalidDataException();
             Validate(data);
+            if (registrationName != null)
+                Guard.Data(data.Users.Count == 1 && data.Results.Count == 0 &&
+                    registrationName == $"registration-{data.Users.Single().Value.Id}.json", "Invalid registration");
+            return new(data, root.Clone(), verified);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidDataException or ArgumentException or InvalidOperationException)
+        { return null; }
+    }
+
+    private static Data ReadPair(string file, bool registration = false)
+    {
+        var name = registration ? Path.GetFileName(file) : null;
+        Exception? unavailable = null;
+        Copy? TryRead(string path)
+        {
+            try { return ReadCopy(path, name); }
+            catch (Exception ex) when (StorageError.IsTransient(ex))
+            {
+                unavailable = ex;
+                return null;
+            }
+        }
+
+        var primary = TryRead(file);
+        var backup = TryRead(file + ".bak");
+        if (unavailable != null)
+        {
+            var readable = primary ?? backup ?? throw new IOException("Both copies unavailable", unavailable);
+            // Не заменяем занятую копию, пока не проверили её версию.
+            return readable.Data with { NeedsRecheck = true };
+        }
+        if (primary == null && backup == null)
+        {
+            if (!File.Exists(file) && !File.Exists(file + ".bak")) throw new FileNotFoundException();
+            throw new InvalidDataException("No valid user database copy");
+        }
+
+        var selected = primary ?? backup!;
+        if (primary != null && backup != null)
+        {
+            if (primary.Data.Revision != backup.Data.Revision)
+                selected = primary.Data.Revision > backup.Data.Revision ? primary : backup;
+            else if (primary.Verified != backup.Verified)
+                selected = primary.Verified ? primary : backup;
+            else if (JsonNode.DeepEquals(JsonObject.Create(primary.Content), JsonObject.Create(backup.Content)))
+                return primary.Data;
+            else if (!primary.Verified && (primary.Data.Users.Count == 0) != (backup.Data.Users.Count == 0))
+                selected = primary.Data.Users.Count > 0 ? primary : backup;
+            else throw new InvalidDataException("Conflicting user database copies");
+        }
+
+        // Не трогаем единственный проверенный экземпляр при восстановлении второго.
+        try { AtomicJson.Write(ReferenceEquals(selected, primary) ? file + ".bak" : file, selected.Content); }
+        catch (Exception ex) when (StorageError.IsTransient(ex))
+        {
+            Console.Error.WriteLine($"Repair deferred for {file}: {ex.Message}");
+            return selected.Data with { NeedsRecheck = true };
+        }
+        return selected.Data;
+    }
+
+    private static string Digest(string json) => Convert.ToHexString(
+        System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(json)));
+
+    private static Data ReadSnapshot(string file)
+    {
+        try
+        {
+            var data = ReadPair(file);
             // Старый формат хранил все результаты и отдельный список отмен.
             var pending = new HashSet<Guid>(data.Pending);
             pending.UnionWith(data.Aborted ?? []);
             pending.UnionWith(data.Results.Keys);
-            var recent = data.Results.TakeLast(recentResults).ToDictionary();
-            var users = data.Users.ToDictionary(p => p.Key, p => RetainedProfile(Normalized(p.Value), recent));
-            return new(users, recent, PendingCleanup: pending);
+            var users = data.Users.ToImmutableDictionary(p => p.Key, p => RetainedProfile(Normalized(p.Value), data.Results));
+            var normalized = new Data(users, LastResults(users.Values, data.Results), PendingCleanup: pending, Active: data.Active, Settled: data.Settled, Revision: data.Revision) { NeedsRecheck = data.NeedsRecheck };
+            if (!data.NeedsRecheck && (data.Aborted != null || data.Results.Count != normalized.Results.Count))
+            {
+                normalized = normalized with { Revision = checked(data.Revision + 1) };
+                WritePair(file, normalized);
+            }
+            return normalized;
         }
         catch (FileNotFoundException)
         {
             var matches = Path.Combine(Path.GetDirectoryName(file)!, "matches");
-            Guard.Data(!(Directory.Exists(matches) && Directory.EnumerateFiles(matches, "*.json").Any()), "Missing users.json for active games");
-            return new([], [], PendingCleanup: []);
+            Guard.Data(!Registrations(file).Any() && !(Directory.Exists(matches) && Directory.EnumerateFiles(matches, "*.json").Any()), "Missing users.json for active games");
+            return new(ImmutableDictionary<string, Profile>.Empty, [], PendingCleanup: []);
         }
+    }
+
+    // Один общий итог нужен, пока хотя бы один профиль ссылается на него.
+    private static Dictionary<Guid, MatchResult> LastResults(IEnumerable<Profile> profiles,
+        Dictionary<Guid, MatchResult> results)
+    {
+        var ids = profiles.Select(p => p.LastGame).ToHashSet();
+        return results.Where(pair => ids.Contains(pair.Key)).ToDictionary();
     }
 
     private static Profile RetainedProfile(Profile profile, IReadOnlyDictionary<Guid, MatchResult> results) =>
@@ -97,7 +257,7 @@ public sealed class JsonUsers(string directory, int recentResults = ServerOption
 
     private static void Validate(Data data)
     {
-        Guard.Data(data is { Users: not null, Results: not null }, "Missing users or results");
+        Guard.Data(data is { Users: not null, Results: not null, Revision: >= 0 and < long.MaxValue }, "Missing users or results");
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (hash, profile) in data.Users)
         {
@@ -107,6 +267,10 @@ public sealed class JsonUsers(string directory, int recentResults = ServerOption
             Guard.Data(Guid.TryParseExact(profile.Id, "N", out _) && ids.Add(profile.Id), invalid);
             Guard.Data(string.IsNullOrEmpty(profile.Name) || DisplayName.IsValid(profile.Name), invalid);
         }
+        var assigned = new HashSet<string>();
+        foreach (var (game, players) in data.Active ?? ImmutableDictionary<Guid, string[]>.Empty)
+            Guard.Data(game != Guid.Empty && players is { Length: > 0 } &&
+                players.All(player => ids.Contains(player) && assigned.Add(player)), "Invalid active roster");
         foreach (var (id, result) in data.Results)
         {
             Guard.Data(id != Guid.Empty && result is { Players: not null, ScoreA: >= 0, ScoreB: >= 0 },
@@ -114,6 +278,14 @@ public sealed class JsonUsers(string directory, int recentResults = ServerOption
             Guard.Data(result.Players.All(p => p is { Kills: >= 0, Deaths: >= 0 } && ids.Contains(p.Player)),
                 "Invalid match result");
         }
+    }
+
+    public (Profile Profile, MatchResult? Result) LastMatch(string tokenHash)
+    {
+        // Один снимок данных для рейтинга, идентификатора матча и его результата.
+        var data = _data;
+        var profile = data.Users[tokenHash];
+        return (profile, data.Results.GetValueOrDefault(profile.LastGame.GetValueOrDefault()));
     }
 
     public Profile? Find(string tokenHash) => _data.Users.GetValueOrDefault(tokenHash);
@@ -126,7 +298,16 @@ public sealed class JsonUsers(string directory, int recentResults = ServerOption
         {
             var id = Guid.NewGuid().ToString("N");
             var profile = new Profile(id, initialRating, Name: DisplayName.For(id, name));
-            Commit(_data with { Users = new(_data.Users) { { tokenHash, profile } } });
+            var entry = new Data(ImmutableDictionary<string, Profile>.Empty.Add(tokenHash, profile), []);
+            Validate(entry);
+            Guard.Data(!_data.Users.ContainsKey(tokenHash), "Duplicate token");
+            var next = _data with { Users = _data.Users.Add(tokenHash, profile) };
+            if (_data.Users.Count == 0) Commit(next);
+            else
+            {
+                WritePair(Path.Combine(directory, $"registration-{id}.json"), entry);
+                _data = next;
+            }
             return profile;
         }
     }
@@ -138,7 +319,7 @@ public sealed class JsonUsers(string directory, int recentResults = ServerOption
             return this.WithProfile(tokenHash, current =>
             {
                 var renamed = current with { Name = DisplayName.For(current.Id, name) };
-                Commit(_data with { Users = new(_data.Users) { [tokenHash] = renamed } });
+                Commit(_data with { Users = _data.Users.SetItem(tokenHash, renamed) });
                 return renamed;
             });
         }
@@ -147,7 +328,7 @@ public sealed class JsonUsers(string directory, int recentResults = ServerOption
     public bool Closed(Guid game)
     {
         var data = _data;
-        return data.Results.ContainsKey(game) || data.Pending.Contains(game);
+        return data.Settled?.Contains(game) == true || data.Results.ContainsKey(game) || data.Pending.Contains(game);
     }
 
     public void Abort(Guid game) => CloseOnce(game, static data => data);
@@ -159,7 +340,12 @@ public sealed class JsonUsers(string directory, int recentResults = ServerOption
             this.ProcessGame(game, open: () =>
             {
                 var next = finish(_data);
-                Commit(next with { PendingCleanup = new(_data.Pending) { game } });
+                Commit(next with
+                {
+                    Active = next.Active?.Remove(game),
+                    Settled = new(next.Settled ?? []) { game },
+                    PendingCleanup = new(_data.Pending) { game }
+                });
             }, closed: static () => { });
         }
     }
@@ -184,22 +370,59 @@ public sealed class JsonUsers(string directory, int recentResults = ServerOption
     public void Complete(Guid game, MatchResult result, IReadOnlyDictionary<string, int> changes) =>
         CloseOnce(game, data =>
         {
-            var results = data.Results.TakeLast(recentResults - 1).ToDictionary();
-            results.Add(game, result);
+            var participants = result.Players.Select(p => p.Player).ToHashSet();
+            Guard.Data(participants.SetEquals(changes.Keys), "Invalid rating recipients");
+            Guard.Data(data.Active != null && data.Active.TryGetValue(game, out var roster) &&
+                participants.SetEquals(roster), "Wrong game roster");
             var scores = new Dictionary<string, int>(changes);
-            var users = data.Users.ToDictionary(pair => pair.Key, pair => Update(pair.Value));
+            var users = data.Users.ToImmutableDictionary(pair => pair.Key, pair => Update(pair.Value));
             Guard.Data(scores.Count == 0, "Unknown player");
+            var results = LastResults(users.Values, data.Results);
+            results.Add(game, result);
             return data with { Users = users, Results = results };
 
             Profile Update(Profile profile) => scores.Remove(profile.Id, out var delta)
-                ? profile with { Rating = Math.Max(0, checked(profile.Rating + delta)), LastGame = game }
-                : RetainedProfile(profile, results);
+                ? profile with { Rating = (int)Math.Clamp((long)profile.Rating + delta, 0, int.MaxValue), LastGame = game }
+                : profile;
         });
 
     private void Commit(Data next)
     {
+        if (_data.NeedsRecheck)
+        {
+            var current = ReadPair(_path);
+            if (current.NeedsRecheck || current.Revision != _data.Revision)
+                throw new IOException("Cannot safely update the user database until copies agree");
+        }
+        next = next with { Revision = checked(_data.Revision + 1), NeedsRecheck = false };
         Validate(next);
-        AtomicJson.Write(_path, next);
+        WritePair(_path, next);
         _data = next;
+        // Повторное чтение уже объединённых записей безопасно после сбоя очистки.
+        try
+        {
+            var included = next.Users.Values.Select(p => $"registration-{p.Id}.json").ToHashSet();
+            foreach (var path in Registrations(_path).Where(p => included.Contains(Path.GetFileName(p))))
+            {
+                File.Delete(path + ".bak");
+                File.Delete(path);
+            }
+        }
+        catch (Exception ex) when (StorageError.IsTransient(ex)) { Console.Error.WriteLine(ex.Message); }
+    }
+
+    private static void WritePair(string path, Data data)
+    {
+        // Устаревшая копия не должна воскресить уже начисленный рейтинг.
+        var staged = path + ".next";
+        var fields = JsonSerializer.SerializeToNode(data)!.AsObject();
+        fields["Checksum"] = Digest(fields.ToJsonString());
+        AtomicJson.Write(staged, fields);
+        AtomicJson.Write(path + ".bak.next", fields);
+        File.Delete(path + ".bak");
+        File.Move(staged, path, true);
+        try { File.Move(path + ".bak.next", path + ".bak", true); }
+        catch (Exception ex) when (StorageError.IsTransient(ex))
+        { Console.Error.WriteLine($"Missing backup for {path}: {ex.Message}"); }
     }
 }

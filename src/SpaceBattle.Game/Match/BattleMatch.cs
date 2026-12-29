@@ -15,6 +15,7 @@ public sealed partial class BattleMatch
         _components = MatchComposition.Create(rules, obstacles ?? [], meteorPosition);
         SpawnService.Place(_components.World, teamA, teamB);
     }
+    public int TicksPerSecond => _components.World.Rules.TicksPerSecond;
     public int Elapsed => _components.World.Elapsed;
     public MatchResult? Result => _components.Tick.Result;
     public bool Faulted { get; private set; }

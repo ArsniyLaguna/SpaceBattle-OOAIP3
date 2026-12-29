@@ -3,8 +3,8 @@
     { "name": "ExecuteOrders", "when": null },
     { "name": "AdvanceProjectiles", "when": null },
     { "name": "TickClock", "when": null },
-    { "name": "ApplyMeteor", "when": "tick.Elapsed % tick.Rules.MeteorInterval == 0" },
+    { "name": "ApplyMeteor", "when": "tick.MeteorDue" },
     { "name": "DeliverSupplies", "when": null },
-    { "name": "RecordResult", "when": "tick.Elapsed == tick.Rules.Duration" }
+    { "name": "RecordResult", "when": "tick.TimeExpired" }
   ]
 }

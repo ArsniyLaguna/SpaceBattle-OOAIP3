@@ -5,6 +5,7 @@ namespace SpaceBattle.Demo;
 
 public sealed record DemoSettings
 {
+    public int TicksPerSecond { get; init; } = 1;
     public required int RandomSeed { get; init; }
     public required int MoveEveryTicks { get; init; }
     public required string ResultFile { get; init; }

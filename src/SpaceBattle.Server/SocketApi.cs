@@ -30,10 +30,11 @@ public static class SocketApi
         try
         {
             using var socket = await http.WebSockets.AcceptWebSocketAsync();
+            using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted, stopping, link.ClosedToken);
             var buffer = new byte[options.MessageBytes];
             while (!link.Closed)
             {
-                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted, stopping);
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
                 deadline.CancelAfter(TimeSpan.FromSeconds(options.IdleSeconds));
                 var used = 0;
                 ValueWebSocketReceiveResult frame;
@@ -50,16 +51,12 @@ public static class SocketApi
                         return;
                 } while (!frame.EndOfMessage);
 
-                object reply;
-                try
-                {
-                    var request = JsonSerializer.Deserialize<Request>(buffer.AsSpan(0, used), Json) ?? throw new JsonException();
-                    reply = await server.Send(link, request);
-                }
-                catch (JsonException) { reply = new Failure("invalid-json"); }
-                catch (QueueUnavailableException) { reply = new Failure("busy"); }
+                deadline.CancelAfter(Timeout.InfiniteTimeSpan);
+                var reply = await Dispatch(server, link, buffer.AsMemory(0, used));
+                using var send = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+                send.CancelAfter(TimeSpan.FromSeconds(10));
                 await socket.SendAsync(JsonSerializer.SerializeToUtf8Bytes(reply, Json).AsMemory(),
-                    WebSocketMessageType.Text, true, deadline.Token);
+                    WebSocketMessageType.Text, true, send.Token);
             }
         }
         catch (WebSocketException) { }
@@ -69,5 +66,16 @@ public static class SocketApi
             // Остановка узла переносит команды всех участников вместе с матчем.
             if (!stopping.IsCancellationRequested) await server.Disconnect(link);
         }
+    }
+
+    private static async Task<object> Dispatch(MatchServer server, Connection link, ReadOnlyMemory<byte> message)
+    {
+        try
+        {
+            var request = JsonSerializer.Deserialize<Request>(message.Span, Json) ?? throw new JsonException();
+            return await server.Send(link, request);
+        }
+        catch (JsonException) { return new Failure("invalid-json"); }
+        catch (QueueUnavailableException) { return new Failure("busy"); }
     }
 }

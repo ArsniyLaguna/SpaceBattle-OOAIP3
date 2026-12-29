@@ -17,6 +17,7 @@ internal sealed class CommandRouter
         _handlers.Add(op, handler);
 
     internal Task<object> Route(Connection link, Request request) =>
+        (request.Rules == null || request.Op == "create") &&
         request.Op != null && _handlers.TryGetValue(request.Op, out var handler)
             ? handler(link, request) : Reply(new Failure("invalid-request"));
 

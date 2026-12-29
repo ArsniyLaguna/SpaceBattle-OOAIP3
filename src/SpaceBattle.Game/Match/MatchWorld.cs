@@ -22,7 +22,7 @@ internal sealed class MatchWorld
     internal void Restore(MatchSnapshot state)
     {
         Guard.Data(state is { Elapsed: >= 0, ScoreA: >= 0, ScoreB: >= 0 } &&
-            state.Elapsed <= Rules.Duration && state.Players.Length == _ships.Count, "Некорректное состояние матча.");
+            state.Elapsed <= Rules.Ticks(Rules.Duration) && state.Players.Length == _ships.Count, "Некорректное состояние матча.");
         foreach (var player in state.Players) FindShip(player.Player).Restore(player);
         Elapsed = state.Elapsed;
         _scores[0] = state.ScoreA;
@@ -46,7 +46,7 @@ internal sealed class MatchWorld
         Guard.Argument(!(Ships.Any(ship => DistanceSquared(ship.Position, spawn) <= shipDistance * shipDistance)), "Начальные позиции кораблей пересекаются.");
         _ships.Add(player, new MatchShip(player, team, spawn, heading, Rules));
     }
-    public void Log(string kind, MatchShip? ship, Cell at) => _events.Add(new GameEvent(Elapsed, kind, ship?.Player, at));
+    public void Log(string kind, MatchShip? ship, Cell at) => _events.Add(new GameEvent((double)Elapsed / Rules.TicksPerSecond, kind, ship?.Player, at));
     public void Log(string kind, MatchShip ship) => Log(kind, ship, ship.Position);
     public void ClearEvents() => _events.Clear();
     public IReadOnlyList<GameEvent> Events() => _events.ToArray();

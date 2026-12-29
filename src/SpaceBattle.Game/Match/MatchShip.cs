@@ -95,7 +95,7 @@ internal sealed class MatchShip
     public void RequestSupply(MatchWorld world) =>
         Perform(MatchRules.SupplyRefusal(DeliveryAt, SupplyReadyAt, world.Elapsed), () =>
         {
-            DeliveryAt = checked(world.Elapsed + _rules.DeliverySeconds);
+            DeliveryAt = checked(world.Elapsed + _rules.Ticks(_rules.DeliverySeconds));
             world.Log("supply-requested", this);
         });
 
@@ -109,7 +109,7 @@ internal sealed class MatchShip
     private void StartCooldown(int time)
     {
         DeliveryAt = null;
-        SupplyReadyAt = checked(time + _rules.DeliveryCooldown);
+        SupplyReadyAt = checked(time + _rules.Ticks(_rules.DeliveryCooldown));
     }
     public void TakeDamage(int damage) => Hull = Math.Max(0, Hull - damage);
 

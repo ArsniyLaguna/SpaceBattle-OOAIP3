@@ -19,7 +19,7 @@ public sealed class StorageLease : IDisposable
         {
             token.ThrowIfCancellationRequested();
             try { return new StorageLease(directory); }
-            catch (IOException error) when (retryMilliseconds > 0)
+            catch (IOException error) when (retryMilliseconds > 0 && IsContention(error))
             {
                 if (lastError != error.HResult)
                 {
@@ -30,6 +30,10 @@ public sealed class StorageLease : IDisposable
             }
         }
     }
+
+    // ERROR_SHARING_VIOLATION либо EWOULDBLOCK от flock.
+    private static bool IsContention(IOException error) =>
+        (error.HResult & 0xffff) == (OperatingSystem.IsWindows() ? 32 : OperatingSystem.IsMacOS() ? 35 : 11);
 
     public void Dispose() => _handle.Dispose();
 }

@@ -11,7 +11,8 @@ internal sealed class MatchTickContext(
     Func<int, Cell> meteorPosition)
 {
     public int Elapsed => world.Elapsed;
-    public MatchRules Rules => world.Rules;
+    public bool MeteorDue => Elapsed % world.Rules.Ticks(world.Rules.MeteorInterval) == 0;
+    public bool TimeExpired => Elapsed == world.Rules.Ticks(world.Rules.Duration);
     public MatchResult? Result { get; private set; }
 
     public void Run() => MatchPipeline.Run(this);

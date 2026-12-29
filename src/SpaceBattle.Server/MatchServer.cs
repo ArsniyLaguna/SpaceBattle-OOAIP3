@@ -21,7 +21,7 @@ public sealed class MatchServer : IAsyncDisposable
         _main = CommandProcessor.Start(options.QueueCapacity);
         _connections = new(users, options.InitialRating);
         _games = new(_main, users, store, options, logger, lifetime);
-        _recovery = new(store, users, _games, logger, _main);
+        _recovery = new(store, users, _games, logger, _main, _rooms);
         var router = new ServerCommands(_rooms, _games, users, modes, _recovery).CreateRouter();
         _route = CommandRouter.Require((link, _) => _connections.Current(link), "session-expired", router.Route);
     }

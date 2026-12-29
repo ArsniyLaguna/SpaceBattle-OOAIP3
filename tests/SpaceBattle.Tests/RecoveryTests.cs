@@ -21,7 +21,12 @@ public sealed partial class ServerTests
     public async Task MissingRosterIsRebuiltWithoutReplacingExistingRoster()
     {
         Guid id;
-        await using (var primary = Make()) id = await Start(primary, await New(primary));
+        string token;
+        await using (var primary = Make())
+        {
+            token = await primary.Register();
+            id = await Start(primary, (await primary.Connect(token))!);
+        }
         var store = new JsonCheckpoints(_dir.FullName);
         var saved = Assert.Single(store.Candidates(id));
         var roster = Path.Combine(_dir.FullName, "matches", $"{id}.members");
@@ -73,10 +78,15 @@ public sealed partial class ServerTests
     }
 
     [Fact]
-    public async Task MissingRosterBlocksNewRoomsOnlyUntilRecoverySucceeds()
+    public async Task MissingRosterDoesNotBlockOtherPlayers()
     {
         Guid id;
-        await using (var primary = Make()) id = await Start(primary, await New(primary));
+        string token;
+        await using (var primary = Make())
+        {
+            token = await primary.Register();
+            id = await Start(primary, (await primary.Connect(token))!);
+        }
         var folder = Path.Combine(_dir.FullName, "matches");
         var marker = Path.Combine(folder, $"{id}.commit.json");
         var roster = Path.Combine(folder, $"{id}.members");
@@ -87,10 +97,12 @@ public sealed partial class ServerTests
         await standby.Restore();
         var player = await New(standby);
         var create = new Request("create", Size: 2);
-        Assert.Equal(new Failure("already-participating"), await standby.Send(player, create));
+        Assert.IsNotType<Failure>(await standby.Send(player, create));
+        var owner = (await standby.Connect(token))!;
+        Assert.Equal(new Failure("already-participating"), await standby.Send(owner, create));
         Directory.Delete(marker);
         File.Move(marker + ".offline", marker);
-        await WaitForRecovery(standby, player, create);
+        await WaitForRecovery(standby, owner, new("state"));
         Assert.Single(await Rooms(standby, player));
     }
 
@@ -139,6 +151,8 @@ public sealed partial class ServerTests
         await using var restarted = Make();
         await restarted.Restore();
         Assert.Null((await Info(restarted, (await restarted.Connect(token))!)).Game);
+        using var cleanup = new CancellationTokenSource(3000);
+        while (Directory.EnumerateFiles(path).Any()) await Task.Delay(20, cleanup.Token);
         Assert.Empty(Directory.GetFiles(path));
     }
 
@@ -162,7 +176,11 @@ public sealed partial class ServerTests
         Assert.Null((await Info(restored, first)).Game);
         Assert.IsNotType<Failure>(await restored.Send(first, new("create", Size: 2)));
         Assert.Equal(valid, (await State(restored, (await restored.Connect(b))!)).Game);
-        Assert.Equal(4, Directory.GetFiles(Path.Combine(dir, "damaged")).Length);
+        var damaged = Path.Combine(dir, "damaged");
+        using var cleanup = new CancellationTokenSource(3000);
+        while (!Directory.Exists(damaged) || Directory.GetFiles(damaged).Length < 5)
+            await Task.Delay(20, cleanup.Token);
+        Assert.Equal(5, Directory.GetFiles(damaged).Length);
     }
 
     [Fact]

@@ -7,9 +7,10 @@ public sealed class Connection(string player, string tokenHash)
 {
     public string Player { get; } = player;
     internal string TokenHash { get; } = tokenHash;
-    private volatile bool _closed;
-    internal bool Closed => _closed;
-    internal void Close() => _closed = true;
+    private readonly CancellationTokenSource _closed = new();
+    internal CancellationToken ClosedToken => _closed.Token;
+    internal bool Closed => _closed.IsCancellationRequested;
+    internal void Close() => _closed.Cancel();
 }
 
 internal static class ProfileLookup

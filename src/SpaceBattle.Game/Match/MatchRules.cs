@@ -1,8 +1,14 @@
+using System.Text.Json.Serialization;
+
 namespace SpaceBattle.Game.Match;
 
 /// <summary>Правила одного матча.</summary>
 public sealed record MatchRules
 {
+    // Старые снимки и пошаговые симуляции используют один такт в секунду.
+    public int TicksPerSecond { get; init; } = 1;
+    public int Ticks(int seconds) => checked(seconds * TicksPerSecond);
+    public const int MaxDurationSeconds = 20 * 60;
     public required int Duration { get; init; }
     public required int TeamSize { get; init; }
     public required int Width { get; init; }
@@ -15,6 +21,10 @@ public sealed record MatchRules
     public required int AmmoPerShot { get; init; }
     public required int ScorePerDeath { get; init; }
     public required double InitialHullFraction { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MeteorDamage { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ObstacleDamage { get; init; }
     public required int? CollisionDamage { get; init; }
     public required int DeliverySeconds { get; init; }
     public required int DeliveryCooldown { get; init; }
@@ -23,6 +33,7 @@ public sealed record MatchRules
     public required MeteorShape MeteorShape { get; init; }
     public required int MaxActionsPerPlayerPerTick { get; init; }
     public required double ShipSpeed { get; init; }
+    internal double TorpedoStep() => TorpedoSpeed / TicksPerSecond;
     public required double TorpedoSpeed { get; init; }
     public required double TurnDegrees { get; init; }
     public required double ShipRadius { get; init; }

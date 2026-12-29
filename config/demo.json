@@ -1,5 +1,6 @@
 {
+  "ticksPerSecond": 5,
   "randomSeed": 2026,
-  "moveEveryTicks": 3,
+  "moveEveryTicks": 15,
   "resultFile": "match-result.json"
 }
