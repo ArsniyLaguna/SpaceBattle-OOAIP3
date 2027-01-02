@@ -4,6 +4,7 @@ internal static class MatchPipelineValidator
 {
     internal static void Validate(IReadOnlyList<RuleStageSpec> stages)
     {
+        SpecificationFields.Require(stages.All(stage => stage.Name != "Run"), "Этап Run вызовет повторный запуск такта.");
         // Порядок и условия обязательных этапов — контракт игрового такта, а не изменяемые игровые параметры.
         RuleStageSpec[] required = [
             new("ExecuteOrders", null), new("AdvanceProjectiles", null), new("TickClock", null),

@@ -9,6 +9,7 @@ public sealed record MatchRules
     public int TicksPerSecond { get; init; } = 1;
     public int Ticks(int seconds) => checked(seconds * TicksPerSecond);
     public const int MaxDurationSeconds = 20 * 60;
+    internal const int RespawnSeconds = 2;
     public required int Duration { get; init; }
     public required int TeamSize { get; init; }
     public required int Width { get; init; }

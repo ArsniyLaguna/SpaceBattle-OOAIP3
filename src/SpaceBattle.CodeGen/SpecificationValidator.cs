@@ -46,6 +46,7 @@ internal static class SpecificationValidator
             var method = ReadString(entry, "method");
             var adapterParams = ReadString(entry, "adapterParams");
             Require(AreIdentifiers(action, role, method), "Действие, роль и метод должны быть идентификаторами.");
+            Require(action != "value__", "Имя value__ зарезервировано для перечисления.");
             Require(!string.IsNullOrWhiteSpace(adapterParams), $"У действия '{action}' не заданы параметры адаптера.");
             var parameters = ReadAdapterParameters(adapterParams, argument);
             Require(names.Add(action!), $"Действие '{action}' указано дважды.");

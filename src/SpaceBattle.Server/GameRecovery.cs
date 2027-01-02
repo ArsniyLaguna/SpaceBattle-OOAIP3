@@ -41,7 +41,12 @@ internal sealed class GameRecovery(ICheckpoints store, IUserRepository users, Ga
             {
                 logger.LogWarning(ex, "Waiting for storage of {Game}", id);
                 string[] players;
-                try { players = users.ActiveGames.GetValueOrDefault(id) ?? store.Members(id).Where(p => !string.IsNullOrEmpty(p)).ToArray(); }
+                try
+                {
+                    players = users.ActiveGames.TryGetValue(id, out var roster)
+                        ? roster.ToArray()
+                        : store.Members(id).Where(p => !string.IsNullOrEmpty(p)).ToArray();
+                }
                 catch (Exception error)
                 {
                     logger.LogError(error, "Cannot identify players of {Game}", id);

@@ -24,6 +24,18 @@ const errors = {
   'room-unavailable': 'Комната уже заполнена или закрыта',
   'stale-game-or-tick': 'Такт уже завершён',
   'limit': 'Приказ на этот такт уже принят',
+  'no-ammo': 'Не хватает снарядов',
+  'no-fuel': 'Не хватает топлива',
+  'heading': 'Стрелять можно только по горизонтали или вертикали',
+  'no-displacement': 'Корабль не может сдвинуться',
+  'wall': 'Граница карты',
+  'ally': 'Путь занят союзником',
+  'delivering': 'Снабжение уже в пути',
+  'cooldown': 'Снабжение ещё недоступно',
+  'respawning': 'Во время защиты после возрождения стрелять нельзя',
+  'already-participating': 'Вы уже в комнате или в матче',
+  'storage-unavailable': 'Хранилище недоступно',
+  'match-aborted': 'Матч отменён',
   'busy': 'Сервер занят'
 };
 function send(request) {
@@ -197,7 +209,10 @@ async function matchRequest(request) {
 }
 
 async function refresh(command) {
-  if (busy) return;
+  if (busy) {
+    if (command) notice('Идёт обновление. Повторите действие.');
+    return;
+  }
   busy = true;
   clearTimeout(timer);
   try {
@@ -248,6 +263,10 @@ async function refresh(command) {
       const rooms = check(await send({op:'rooms'}));
       show(me.room ? 'waiting' : 'lobby');
       list(rooms);
+      if (me.abortedGame) {
+        $('result').textContent = 'Матч отменён. Рейтинг не изменился.';
+        return;
+      }
       const r = me.result;
       const p = r?.players.find(x => x.player === me.profile.id);
       $('result').textContent = p ? 'Последний матч '+r.scoreA+' : '+r.scoreB+
@@ -264,7 +283,7 @@ async function refresh(command) {
 }
 
 const eventNames = {
-  move:'Движение', fire:'Выстрел', hit:'Попадание', destroyed:'Корабль уничтожен',
+  move:'Движение', turn:'Поворот', fire:'Выстрел', hit:'Попадание', destroyed:'Корабль уничтожен',
   respawn:'Возрождение', meteor:'Падение метеорита', 'supply-requested':'Запрос снабжения',
   'supply-delivered':'Снабжение доставлено', 'match-ended':'Матч завершён'
 };
@@ -302,6 +321,7 @@ let pending = false;
 async function act(action) {
   if (!view || pending) return;
   pending = true;
+  for (const button of $('controls').children) button.disabled = true;
   const game = view.game;
   try {
     const current = await matchRequest({op:'state'});
@@ -313,7 +333,10 @@ async function act(action) {
     $('receipt').textContent = 'Принято · '+reply.queued;
   } catch (error) {
     $('receipt').textContent = 'Ошибка. '+error.message;
-  } finally { pending = false; }
+  } finally {
+    pending = false;
+    for (const button of $('controls').children) button.disabled = false;
+  }
 }
 for (const [action,label] of Object.values(actions)) button($('controls'),label,() => act(action));
 document.addEventListener('keydown', e => {
@@ -330,10 +353,11 @@ function draw() {
   $('resources').textContent = 'Вы в рамке · '+(self.team === 0 ? 'А (чёрные)' : 'Б (белые)')+
     ' · Прочность '+self.hull+' · Топливо '+self.fuel+' · Снаряды '+self.ammo+
     ' · Снабжение '+(self.deliveryAt != null ? 'через '+seconds(self.deliveryAt)+' с' :
-    self.supplyReadyAt > s.elapsed ? 'недоступно ещё '+seconds(self.supplyReadyAt)+' с' : 'готово');
+    self.supplyReadyAt > s.elapsed ? 'недоступно ещё '+seconds(self.supplyReadyAt)+' с' : 'готово')+
+    (self.respawnUntil > s.elapsed ? ' · Защита от торпед, стрельба недоступна ещё '+seconds(self.respawnUntil)+' с' : '');
   if (last && !pending && $('receipt').dataset.tick !== String(last.tick)) {
     $('receipt').dataset.tick = last.tick;
-    $('receipt').textContent = (last.refusal ? 'Отклонено · '+last.refusal : 'Выполнено')+' · '+last.tick;
+    $('receipt').textContent = (last.refusal ? 'Отклонено · '+(errors[last.refusal] || last.refusal) : 'Выполнено')+' · '+last.tick;
   }
   $('controls').hidden = false;
   const hit = s.lastMeteor;
@@ -447,6 +471,8 @@ function drawMap(r, obstacles, hit) {
   const radius = r.meteorRadius;
   if (r.meteorShape === 'Circle' && radius > 0) {
     c.arc(x, y, radius, 0, Math.PI*2);
+  } else if (radius > 0 && !Number.isInteger(r.shipSpeed)) {
+    c.rect(x-radius, y-radius, 2*radius, 2*radius);
   } else {
     // Квадрат включает крайние клетки целиком. При радиусе 0 отмечаем одну клетку.
     c.rect(x-radius-.5, y-radius-.5, 2*radius+1, 2*radius+1);

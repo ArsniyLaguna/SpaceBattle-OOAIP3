@@ -22,6 +22,32 @@ public sealed class ProjectileRegressionTests
         new(["A"], ["B"], rules ?? Rules, _ => new Cell(2, 0), obstacles);
 
     [Fact]
+    public void RespawnBlocksTorpedoesAndFiringForTwoSecondsAcrossRestore()
+    {
+        var game = Create();
+        game.Submit("A", PlayerAction.Fire);
+        game.Tick();
+        var ammunition = game.Players.Single(p => p.Player == "B").Ammo;
+        game = BattleMatch.Restore(game.Capture(), _ => new Cell(2, 0));
+        for (var tick = 0; tick < 2; tick++)
+        {
+            game.Submit("A", PlayerAction.Fire);
+            game.Submit("B", PlayerAction.Fire);
+            game.Tick();
+            var target = game.Players.Single(p => p.Player == "B");
+            Assert.Equal(1, target.Deaths);
+            Assert.Equal(ammunition, target.Ammo);
+            Assert.Equal("respawning", game.LastRefusal("B"));
+        }
+        game.Submit("A", PlayerAction.Fire);
+        game.Submit("B", PlayerAction.Fire);
+        game.Tick();
+        Assert.Null(game.LastRefusal("B"));
+        Assert.Equal(2, game.Players.Single(p => p.Player == "B").Deaths);
+        Assert.Equal(1, game.Players.Single(p => p.Player == "A").Deaths);
+    }
+
+    [Fact]
     public void TargetOnBoundaryReceivesDamageWhenSurfaceIsHitFirst()
     {
         var game = Create();
@@ -89,6 +115,7 @@ public sealed class ProjectileRegressionTests
         game.Submit("A", PlayerAction.Move); game.Tick();
         game.Tick(); // B погибает от метеорита и появляется на занятой точке.
         Assert.Equal(game.Players.Single(p => p.Player == "A").Position, game.Players.Single(p => p.Player == "B").Position);
+        game.Tick(); game.Tick(); // Защита B не должна влиять на проверку выхода торпеды.
         game.Submit("A", PlayerAction.Fire); game.Tick();
         Assert.Equal(1, game.Players.Single(p => p.Player == "B").Deaths);
         Assert.Equal(100, game.Players.Single(p => p.Player == "B").Hull);
@@ -108,6 +135,7 @@ public sealed class ProjectileRegressionTests
         game.Submit("B2", PlayerAction.Move); game.Tick();
         game.Submit("B2", PlayerAction.Move); game.Tick(); // B1 появляется на точке B2
         Assert.Equal(game.Players.Single(p => p.Player == "B1").Position, game.Players.Single(p => p.Player == "B2").Position);
+        game.Tick(); game.Tick(); // Ждём окончания двухсекундной защиты B1.
         game.Submit("A1", PlayerAction.Fire); game.Tick();
         Assert.Equal(2, game.Players.Single(p => p.Player == "B1").Deaths);
         Assert.Equal(1, game.Players.Single(p => p.Player == "B2").Deaths);

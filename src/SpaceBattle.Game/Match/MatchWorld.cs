@@ -20,18 +20,31 @@ internal sealed class MatchWorld
     public int ScoreB => _scores[1];
     public MeteorImpact? LastMeteor { get; set; }
     public int Elapsed { get; private set; }
+    // Торпеды наносят урон до TickClock, метеориты — после. Номер такта у них общий.
+    public int CurrentTick { get; private set; }
     internal void Restore(MatchSnapshot state)
     {
         Guard.Data(state is { Elapsed: >= 0, ScoreA: >= 0, ScoreB: >= 0 } &&
             state.Elapsed <= Rules.Ticks(Rules.Duration) && state.Players.Length == _ships.Count, "Некорректное состояние матча.");
-        foreach (var player in state.Players) FindShip(player.Player).Restore(player);
+        foreach (var player in state.Players)
+        {
+            Guard.Data(player.RespawnUntil >= 0 && player.RespawnUntil <= state.Elapsed + Rules.Ticks(MatchRules.RespawnSeconds),
+                "Некорректный срок защиты после возрождения.");
+            FindShip(player.Player).Restore(player);
+        }
         Elapsed = state.Elapsed;
         LastMeteor = state.LastMeteor;
         _scores[0] = state.ScoreA;
         _scores[1] = state.ScoreB;
     }
 
-    public void AdvanceTime() => Elapsed++;
+    public void BeginTick()
+    {
+        CurrentTick = Elapsed + 1;
+        _events.Clear();
+    }
+
+    public void AdvanceTime() => Elapsed = CurrentTick;
 
     public void AwardOpponentOf(MatchShip victim)
     {
@@ -50,6 +63,5 @@ internal sealed class MatchWorld
     }
     public void Log(string kind, MatchShip? ship, Cell at) => _events.Add(new GameEvent((double)Elapsed / Rules.TicksPerSecond, kind, ship?.Player, at));
     public void Log(string kind, MatchShip ship) => Log(kind, ship, ship.Position);
-    public void ClearEvents() => _events.Clear();
     public IReadOnlyList<GameEvent> Events() => _events.ToArray();
 }

@@ -16,7 +16,11 @@ public static class RoomDsl
         fields = Fields.Select(field => new
         {
             name = field.Key,
-            value = typeof(MatchRules).GetProperty(char.ToUpperInvariant(field.Key[0]) + field.Key[1..])!.GetValue(rules),
+            value = typeof(MatchRules).GetProperty(char.ToUpperInvariant(field.Key[0]) + field.Key[1..])!.GetValue(rules) switch
+            {
+                Enum choice => choice.ToString(),
+                var value => value
+            },
             choices = field.Value.IsEnum ? Enum.GetNames(field.Value) : null,
             step = field.Value == typeof(double) ? 0.1 : 1
         }),

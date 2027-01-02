@@ -27,6 +27,8 @@ internal sealed class MatchShip
     public int Deaths { get; private set; }
     public int? DeliveryAt { get; private set; }
     public int SupplyReadyAt { get; private set; }
+    private int RespawnUntil { get; set; }
+    public bool IsRespawning(int elapsed) => elapsed < RespawnUntil;
 
     public string? Refusal { get; private set; }
     public void BeginAction() => Refusal = null;
@@ -36,7 +38,7 @@ internal sealed class MatchShip
         return false;
     }
 
-    public PlayerState State() => new(Player, Team, Position, Spawn, HeadingDegrees, Hull, Fuel, Ammo, Kills, Deaths, DeliveryAt, SupplyReadyAt, LastDeathPosition);
+    public PlayerState State() => new(Player, Team, Position, Spawn, HeadingDegrees, Hull, Fuel, Ammo, Kills, Deaths, DeliveryAt, SupplyReadyAt, LastDeathPosition, RespawnUntil);
     internal void Restore(PlayerState state)
     {
         const string invalid = "Некорректное состояние корабля.";
@@ -55,6 +57,7 @@ internal sealed class MatchShip
         LastDeathPosition = state.LastDeathPosition;
         DeliveryAt = state.DeliveryAt;
         SupplyReadyAt = state.SupplyReadyAt;
+        RespawnUntil = state.RespawnUntil;
     }
 
     public void TurnRight() => Rotate(_rules.TurnDegrees);
@@ -88,7 +91,7 @@ internal sealed class MatchShip
         if (refusal is null) execute();
     }
 
-    public void Fire(Action launch) => Perform(FireChecks.FirstFailure(this), () =>
+    public void Fire(int elapsed, Action launch) => Perform(IsRespawning(elapsed) ? "respawning" : FireChecks.FirstFailure(this), () =>
     {
         Ammo -= _rules.AmmoPerShot;
         launch();
@@ -115,9 +118,10 @@ internal sealed class MatchShip
     }
     public void TakeDamage(int damage) => Hull = Math.Max(0, Hull - damage);
 
-    public void RegisterDeath(int time)
+    public void RegisterDeath(int time, int tick)
     {
         LastDeathPosition = Position;
+        RespawnUntil = checked(tick + _rules.Ticks(MatchRules.RespawnSeconds));
         Deaths++;
         if (DeliveryAt.HasValue) StartCooldown(time);
     }

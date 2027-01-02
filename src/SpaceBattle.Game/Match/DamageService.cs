@@ -16,7 +16,7 @@ internal sealed class DamageService(MatchWorld world) : IDamageService
         target.TakeDamage(damage);
         if (target.Hull > 0) return false;
 
-        target.RegisterDeath(world.Elapsed);
+        target.RegisterDeath(world.Elapsed, world.CurrentTick);
         world.AwardOpponentOf(target);
         if (attacker is not null && attacker.Team != target.Team) attacker.RegisterKill();
         world.Log("destroyed", target, at);

@@ -48,6 +48,7 @@ public static class MatchRulesValidator
         ArgumentOutOfRangeException.ThrowIfNegative(rules.DeliveryCooldown);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(rules.DeliverySeconds, int.MaxValue / rules.TicksPerSecond - rules.Duration);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(rules.DeliveryCooldown, int.MaxValue / rules.TicksPerSecond - rules.Duration);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(rules.TicksPerSecond, int.MaxValue / (rules.Duration + MatchRules.RespawnSeconds));
 
         ArgumentOutOfRangeException.ThrowIfGreaterThan(rules.MeteorInterval, int.MaxValue / rules.TicksPerSecond);
 

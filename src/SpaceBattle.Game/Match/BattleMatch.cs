@@ -43,7 +43,7 @@ public sealed partial class BattleMatch
         _executing = true;
         try
         {
-            _components.World.ClearEvents();
+            _components.World.BeginTick();
             using var currentScope = _components.EnterScope();
             _components.Tick.Run();
             return _components.World.Events();

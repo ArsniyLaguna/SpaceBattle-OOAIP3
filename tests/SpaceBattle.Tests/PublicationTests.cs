@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.Extensions.Logging.Abstractions;
 using SpaceBattle.Game.Match;
 using SpaceBattle.Server;
@@ -24,7 +25,7 @@ public sealed partial class ServerTests
         public Profile Register(string hash, int rating, string? name = null) => inner.Register(hash, rating, name);
         public Profile? Find(string hash) => inner.Find(hash);
         public MatchResult? Result(Guid game) => inner.Result(game);
-        public IReadOnlyDictionary<Guid, string[]> ActiveGames => inner.ActiveGames;
+        public IReadOnlyDictionary<Guid, ImmutableArray<string>> ActiveGames => inner.ActiveGames;
         public void Begin(Guid game, string[] players) => inner.Begin(game, players);
         public void Abort(Guid game) => inner.Abort(game);
         public bool Closed(Guid game) => inner.Closed(game);

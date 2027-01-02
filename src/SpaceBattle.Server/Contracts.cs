@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json.Serialization;
 using SpaceBattle.Configuration;
 
@@ -35,7 +36,7 @@ public interface IUserRepository
         var profile = Find(tokenHash)!;
         return (profile, Result(profile.LastGame.GetValueOrDefault()));
     }
-    IReadOnlyDictionary<Guid, string[]> ActiveGames { get; }
+    IReadOnlyDictionary<Guid, ImmutableArray<string>> ActiveGames { get; }
     void Begin(Guid game, string[] players);
     void Abort(Guid game);
     bool Closed(Guid game);

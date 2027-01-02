@@ -7,6 +7,9 @@ internal sealed class ProjectileContacts(MatchWorld world, IDamageService damage
     // Контакты ближе чем на миллиардную долю единицы карты считаются одновременными.
     private const double SimultaneousContactDistanceTolerance = 1e-9;
 
+    private bool Hit(MatchShip target, MatchShip owner) =>
+        !target.IsRespawning(world.Elapsed) && damage.Apply(target, world.Rules.TorpedoDamage, owner);
+
     public bool SurvivesCrossing(MatchShip ship, Cell end, double? blockedAt)
     {
         var radius = world.Rules.ShipRadius;
@@ -20,7 +23,7 @@ internal sealed class ProjectileContacts(MatchWorld world, IDamageService damage
         {
             projectiles.Remove(contact.Shot);
             var owner = contact.Shot.Owner;
-            if (owner.Team != ship.Team && damage.Apply(ship, world.Rules.TorpedoDamage, owner)) return false;
+            if (owner.Team != ship.Team && Hit(ship, owner)) return false;
         }
         return true;
     }
@@ -41,7 +44,7 @@ internal sealed class ProjectileContacts(MatchWorld world, IDamageService damage
         var enemiesHit = targets.Where(target => target.Ship.Team != torpedo.Owner.Team &&
             Math.Abs(target.Hit!.Value - limit) * world.Rules.TorpedoStep() <= SimultaneousContactDistanceTolerance);
         foreach (var target in enemiesHit)
-            damage.Apply(target.Ship, world.Rules.TorpedoDamage, torpedo.Owner);
+            Hit(target.Ship, torpedo.Owner);
 
         return firstHit.HasValue;
     }

@@ -62,7 +62,7 @@ public sealed class JsonUsers(string directory) : IUserRepository
 
     private sealed record Data(ImmutableDictionary<string, Profile> Users, Dictionary<Guid, MatchResult> Results,
         HashSet<Guid>? Aborted = null, HashSet<Guid>? PendingCleanup = null,
-        ImmutableDictionary<Guid, string[]>? Active = null, HashSet<Guid>? Settled = null, long Revision = 0)
+        ImmutableDictionary<Guid, ImmutableArray<string>>? Active = null, HashSet<Guid>? Settled = null, long Revision = 0)
     {
         // У старых файлов может отсутствовать список ожидающих очистки матчей.
         internal bool NeedsRecheck { get; init; }
@@ -72,14 +72,14 @@ public sealed class JsonUsers(string directory) : IUserRepository
     private readonly string _path = Path.Combine(directory, "users.json");
     private volatile Data _data = Read(Path.Combine(directory, "users.json"));
 
-    public IReadOnlyDictionary<Guid, string[]> ActiveGames => _data.Active ?? ImmutableDictionary<Guid, string[]>.Empty;
+    public IReadOnlyDictionary<Guid, ImmutableArray<string>> ActiveGames => _data.Active ?? ImmutableDictionary<Guid, ImmutableArray<string>>.Empty;
 
     public void Begin(Guid game, string[] players)
     {
         lock (_writer)
         {
             Recheck();
-            var active = _data.Active ?? ImmutableDictionary<Guid, string[]>.Empty;
+            var active = _data.Active ?? ImmutableDictionary<Guid, ImmutableArray<string>>.Empty;
             Guard.Data(!Closed(game) && !active.Values.SelectMany(p => p).Intersect(players).Any(), "Conflicting game");
             Commit(_data with { Active = active.Add(game, [.. players]) });
         }
@@ -280,8 +280,8 @@ public sealed class JsonUsers(string directory) : IUserRepository
             Guard.Data(string.IsNullOrEmpty(profile.Name) || DisplayName.IsValid(profile.Name), invalid);
         }
         var assigned = new HashSet<string>();
-        foreach (var (game, players) in data.Active ?? ImmutableDictionary<Guid, string[]>.Empty)
-            Guard.Data(game != Guid.Empty && players is { Length: > 0 } &&
+        foreach (var (game, players) in data.Active ?? ImmutableDictionary<Guid, ImmutableArray<string>>.Empty)
+            Guard.Data(game != Guid.Empty && !players.IsDefaultOrEmpty &&
                 players.All(player => ids.Contains(player) && assigned.Add(player)), "Invalid active roster");
         foreach (var (id, result) in data.Results)
         {
@@ -410,7 +410,7 @@ public sealed class JsonUsers(string directory) : IUserRepository
             throw new IOException("Cannot safely update the user database until copies agree");
 
         var latest = WithRegistrations(_path, Normalize(current));
-        var active = latest.Active ?? ImmutableDictionary<Guid, string[]>.Empty;
+        var active = latest.Active ?? ImmutableDictionary<Guid, ImmutableArray<string>>.Empty;
         if (latest.Revision < _data.Revision ||
             active.Count != ActiveGames.Count ||
             ActiveGames.Any(pair => !active.TryGetValue(pair.Key, out var roster) || !pair.Value.SequenceEqual(roster)) ||
