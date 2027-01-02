@@ -14,10 +14,11 @@ internal sealed class MeteorService(MatchWorld world, IDamageService damage)
 
     public void Apply(Cell center)
     {
-        if (world.Map.Outside(center)) throw new InvalidOperationException("Точка метеорита за пределами карты.");
+        Guard.State(!world.Map.Outside(center), "Точка метеорита за пределами карты.");
+        world.LastMeteor = new MeteorImpact(world.Elapsed, center);
         world.Log("meteor", null, center);
         var targets = world.Ships.Where(s => InRange(s.Position, center)).ToArray();
-        foreach (var target in targets) damage.Apply(target, world.Rules.MaxHull, null);
+        foreach (var target in targets) damage.Apply(target, world.Rules.MeteorDamage ?? world.Rules.MaxHull, null);
     }
     private bool InRange(Cell position, Cell center)
     {

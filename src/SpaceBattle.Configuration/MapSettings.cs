@@ -1,3 +1,4 @@
+using SpaceBattle.Engine;
 using SpaceBattle.Game.Match;
 
 namespace SpaceBattle.Configuration;
@@ -16,9 +17,8 @@ public sealed record MapSettings
     public static MapSettings Load(string path)
     {
         var map = SettingsFile.Read<MapSettings>(path);
-        if (map.Obstacles is null) throw new InvalidDataException("Не задан список препятствий.");
-        if (string.IsNullOrWhiteSpace(map.Id) || map.Id.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-'))
-            throw new InvalidDataException("Некорректный идентификатор карты.");
+        Guard.Data(map.Obstacles is not null, "Не задан список препятствий.");
+        Guard.Data(map.Id is { Length: > 0 } && map.Id.All(c => char.IsAsciiLetterOrDigit(c) || c == '-'), "Некорректный идентификатор карты.");
         return map;
     }
 }

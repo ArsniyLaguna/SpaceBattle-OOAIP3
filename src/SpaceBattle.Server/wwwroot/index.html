@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Space Battle</title>
+<style>
+body { max-width: 900px; margin: 16px auto; padding: 0 10px; font: 16px Arial; color: black; background: white; }
+h1,h2 { font-size: 20px; margin: 14px 0; }
+button,input,textarea,select { font: inherit; background: white; color: black; padding: 5px; border: 1px solid #555; margin: 2px; max-width: 100%; box-sizing: border-box; }
+button { background: #eee; cursor: pointer; }
+button:active,button[aria-pressed=true] { background: black; color: white; }
+button:disabled { color: #777; }
+textarea,canvas { display: block; width: 100%; border: 1px solid black; }
+textarea,pre { font: 15px monospace; }
+pre { white-space: pre-wrap; }
+summary { cursor: pointer; }
+section,details { border-top: 1px solid #aaa; padding: 8px 0; }
+#fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(300px,1fr)); gap: 4px 16px; }
+#fields label { display: flex; align-items: center; }
+#fields span { flex: 1; }
+#fields input { width: 88px; }
+#notice { font-weight: bold; }
+#events { height: 9em; overflow-y: auto; border: 1px solid #888; padding: 5px; font: 14px/1.5 monospace; }
+</style>
+<h1>Space Battle</h1>
+<div id="login">
+  <form id="register"><input id="name" placeholder="Имя" required><button>Регистрация</button></form>
+  <form id="signin"><input id="token" type="password" placeholder="Токен" required><button>Войти</button></form>
+</div>
+<div id="account" hidden>
+  <span id="profile"></span>
+  <button id="copy">Скопировать токен</button>
+  <button id="logout">Выйти</button>
+</div>
+<p role="status" id="notice"></p>
+<section id="lobby" hidden>
+  <div id="result"></div>
+  <h2>Комнаты</h2>
+  <div id="rooms"></div>
+  <button id="new">Создать комнату</button>
+</section>
+<section id="editor" hidden>
+  <h2>Настройки комнаты</h2>
+  <button id="buttons">Кнопки</button><button id="text">DSL</button>
+  <div id="menu"><p id="sizes"></p><div id="fields"></div></div>
+  <div id="dsl" hidden>
+    <p>Одна строка на параметр. Обязателен size. Дроби пишите через точку.</p>
+    <textarea id="source" rows="10" spellcheck="false"></textarea>
+    <details><summary>Параметры сервера</summary><pre id="reference"></pre></details>
+  </div>
+  <p><button id="submit">Отправить настройки</button><button id="back">Назад</button></p>
+</section>
+<section id="waiting" hidden>
+  <h2>Ожидание игроков</h2>
+  <div id="current"></div>
+  <button id="leave">Покинуть комнату</button>
+</section>
+<section id="match" hidden>
+  <p><span id="score"></span><strong id="impact"></strong></p>
+  <canvas id="board"></canvas>
+  <p id="resources"></p>
+  <div id="controls"></div>
+  <p id="receipt"></p>
+</section>
+<div id="journal" hidden>
+  <h2>Журнал матча</h2>
+  <div id="events" role="log" aria-label="События матча" tabindex="0"></div>
+</div>
+<script src="app.js"></script>
+</html>

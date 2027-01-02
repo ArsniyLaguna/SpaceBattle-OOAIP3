@@ -81,13 +81,11 @@
       "adapterParams": "MatchShip ship, MatchWorld world",
       "effects": [
         {
-          "verb": "Log",
-          "receiver": "world",
+          "verb": "RequestSupply",
+          "receiver": "ship",
           "args": [
-            "\"supply-requested\"",
-            "ship"
-          ],
-          "when": "ship.RequestSupply(world.Elapsed)"
+            "world"
+          ]
         }
       ],
       "name": "RequestSupply",

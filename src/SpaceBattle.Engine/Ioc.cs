@@ -25,8 +25,8 @@ public sealed class Ioc(Scope root)
         public void Dispose()
         {
             if (_disposed) return;
-            if (Environment.CurrentManagedThreadId != threadId || !ReferenceEquals(owner._current.Value, this))
-                throw new InvalidOperationException("Области следует закрывать в обратном порядке в том же потоке.");
+            Guard.State(Environment.CurrentManagedThreadId == threadId && ReferenceEquals(owner._current.Value, this),
+                "Области следует закрывать в обратном порядке в том же потоке.");
             owner._current.Value = previous;
             _disposed = true;
         }

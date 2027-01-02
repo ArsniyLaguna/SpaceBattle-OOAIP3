@@ -23,22 +23,7 @@ async Task Connect(string host)
         await socket.ConnectAsync(new Uri($"ws://{host}/play"),limit.Token);
     }
 }
-async Task<JsonElement> Call(int player, object message)
-{
-    var socket = sockets[player];
-    using var limit = new CancellationTokenSource(5000);
-    await socket.SendAsync(JsonSerializer.SerializeToUtf8Bytes(message).AsMemory(),WebSocketMessageType.Text,true,limit.Token);
-    using var stream = new MemoryStream();
-    var buffer = new byte[8192];
-    while (true)
-    {
-        var frame = await socket.ReceiveAsync(buffer.AsMemory(),limit.Token);
-        if (frame.MessageType == WebSocketMessageType.Close) throw new WebSocketException();
-        stream.Write(buffer,0,frame.Count);
-        if (frame.EndOfMessage) break;
-    }
-    return JsonSerializer.Deserialize<JsonElement>(stream.ToArray());
-}
+Task<JsonElement> Call(int player, object message) => SocketRequest.Send(sockets[player], message, 5000);
 try
 {
     for(int i=0;i<20;i++)
@@ -56,8 +41,9 @@ try
             await Call(i, new { op="join", room });
     }
     object Order(int i) => new { op="act", game=games[i/4], tick=1, action="TurnRight" };
-    for (int i = 0; i < tokens.Count; i++)
-        if ((await Call(i, Order(i))).GetProperty("queued").GetInt32() != 1)
+    var replies = await Task.WhenAll(Enumerable.Range(0, tokens.Count).Select(i => Call(i, Order(i))));
+    foreach (var reply in replies)
+        if (reply.GetProperty("queued").GetInt32() != 1)
             throw new InvalidDataException("Приказ не принят");
     Console.WriteLine("20 queued. Остановите основной сервер. После запуска резерва нажмите Enter.");
     Console.ReadLine();
@@ -65,7 +51,7 @@ try
     for (int i = 0; i < tokens.Count; i++)
     {
         var reply = await Call(i, Order(i));
-        if (reply.GetProperty("error").GetString() != "limit")
+        if (reply.GetProperty("error").GetString() != "stale-game-or-tick")
             throw new InvalidDataException("Повтор не распознан");
     }
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));

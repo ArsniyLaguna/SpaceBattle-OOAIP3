@@ -7,6 +7,9 @@ internal sealed class ProjectileContacts(MatchWorld world, IDamageService damage
     // Контакты ближе чем на миллиардную долю единицы карты считаются одновременными.
     private const double SimultaneousContactDistanceTolerance = 1e-9;
 
+    private bool Hit(MatchShip target, MatchShip owner) =>
+        !target.IsRespawning(world.Elapsed) && damage.Apply(target, world.Rules.TorpedoDamage, owner);
+
     public bool SurvivesCrossing(MatchShip ship, Cell end, double? blockedAt)
     {
         var radius = world.Rules.ShipRadius;
@@ -20,7 +23,7 @@ internal sealed class ProjectileContacts(MatchWorld world, IDamageService damage
         {
             projectiles.Remove(contact.Shot);
             var owner = contact.Shot.Owner;
-            if (owner.Team != ship.Team && damage.Apply(ship, world.Rules.TorpedoDamage, owner)) return false;
+            if (owner.Team != ship.Team && Hit(ship, owner)) return false;
         }
         return true;
     }
@@ -28,7 +31,7 @@ internal sealed class ProjectileContacts(MatchWorld world, IDamageService damage
     public bool StopsOnPath(Torpedo torpedo, Cell end)
     {
         var start = torpedo.Position;
-        var boundary = world.Map.BoundaryFraction(start, end);
+        var boundary = world.Map.ExitFraction(start, end);
         var targets = world.Ships.Where(ship => ship != torpedo.Owner && torpedo.CanHit(ship, start, world.Rules.ShipRadius))
             .Select(ship => (Ship: ship, Hit: Geometry.HitFraction(start, end, ship.Position, world.Rules.ShipRadius)))
             .Where(x => x.Hit.HasValue).OrderBy(x => x.Hit).ToArray();
@@ -36,18 +39,13 @@ internal sealed class ProjectileContacts(MatchWorld world, IDamageService damage
         var obstacle = world.Map.FirstObstacle(start, end, 0);
         var limit = firstHit ?? double.PositiveInfinity;
         if (boundary <= limit || obstacle <= limit) return true;
-        if (firstHit.HasValue)
-        {
-            // Набор попаданий фиксируется до возрождений, чтобы все корабли на одном
-            // расстоянии получили урон. Для сравнения долей учитываем длину отрезка.
-            foreach (var target in targets.Where(target =>
-                Math.Abs(target.Hit!.Value - firstHit.Value) * world.Rules.TorpedoSpeed <= SimultaneousContactDistanceTolerance))
-            {
-                if (target.Ship.Team != torpedo.Owner.Team)
-                    damage.Apply(target.Ship, world.Rules.TorpedoDamage, torpedo.Owner);
-            }
-            return true;
-        }
-        return world.Map.Boundary(end);
+        // Первый контакт учитывает и союзников. Урон получают только противники
+        // из заранее зафиксированной группы одновременных попаданий.
+        var enemiesHit = targets.Where(target => target.Ship.Team != torpedo.Owner.Team &&
+            Math.Abs(target.Hit!.Value - limit) * world.Rules.TorpedoStep() <= SimultaneousContactDistanceTolerance);
+        foreach (var target in enemiesHit)
+            Hit(target.Ship, torpedo.Owner);
+
+        return firstHit.HasValue;
     }
 }

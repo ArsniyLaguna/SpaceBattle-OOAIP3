@@ -4,15 +4,15 @@ using System.Text.Json.Serialization;
 namespace SpaceBattle.Server;
 
 // JsonStringEnumConverter допускает объединение имён через запятую даже для enum без Flags.
-internal sealed class PlayerActionConverter : JsonConverter<PlayerAction>
+internal sealed class SingleNameConverter<T> : JsonConverter<T> where T : struct, Enum
 {
-    private static readonly Dictionary<string, PlayerAction> Actions =
-        Enum.GetValues<PlayerAction>().ToDictionary(action => action.ToString(), StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, T> Names =
+        Enum.GetValues<T>().ToDictionary(value => value.ToString(), StringComparer.OrdinalIgnoreCase);
 
-    public override PlayerAction Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>
-        reader.TokenType == JsonTokenType.String && Actions.TryGetValue(reader.GetString()!, out var action)
-            ? action : throw new JsonException("Expected one action name");
+    public override T Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>
+        reader.TokenType == JsonTokenType.String && Names.TryGetValue(reader.GetString()!, out var action)
+            ? action : throw new JsonException("Expected one enum name");
 
-    public override void Write(Utf8JsonWriter writer, PlayerAction value, JsonSerializerOptions options) =>
+    public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) =>
         writer.WriteStringValue(value.ToString());
 }

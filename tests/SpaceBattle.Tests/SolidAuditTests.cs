@@ -38,6 +38,7 @@ public sealed class SolidAuditTests
         }
         ReadOnly(snapshot.Players);
         ReadOnly(snapshot.Result!.Players);
+        ReadOnly(snapshot.Result.FinalEvents!);
         ReadOnly(snapshot.Torpedoes);
         ReadOnly(snapshot.Obstacles);
         ReadOnly(snapshot.Rules.TeamASpawnPoints!);

@@ -11,7 +11,8 @@ internal sealed class MatchTickContext(
     Func<int, Cell> meteorPosition)
 {
     public int Elapsed => world.Elapsed;
-    public MatchRules Rules => world.Rules;
+    public bool MeteorDue => Elapsed % world.Rules.Ticks(world.Rules.MeteorInterval) == 0;
+    public bool TimeExpired => Elapsed == world.Rules.Ticks(world.Rules.Duration);
     public MatchResult? Result { get; private set; }
 
     public void Run() => MatchPipeline.Run(this);
@@ -24,14 +25,22 @@ internal sealed class MatchTickContext(
 
     public void DeliverSupplies()
     {
-        foreach (var ship in world.Ships)
-            if (ship.Deliver(Elapsed)) world.Log("supply-delivered", ship);
+        var due = world.Ships.Where(ship => ship.DeliveryAt <= Elapsed);
+        foreach (var ship in due)
+        {
+            ship.CompleteDelivery(Elapsed);
+            world.Log("supply-delivered", ship);
+        }
     }
 
-    public void RecordResult()
+    public void RecordResult(IReadOnlyList<GameEvent>? savedEvents = null)
     {
-        Result = new MatchResult(world.ScoreA, world.ScoreB,
-            world.Ships.Select(ship => new PlayerResult(ship.Player, ship.Team, ship.Kills, ship.Deaths)).ToList().AsReadOnly());
         world.Log("match-ended", null, default);
+        Result = new MatchResult(world.ScoreA, world.ScoreB,
+            world.Ships.Select(ship => new PlayerResult(ship.Player, ship.Team, ship.Kills, ship.Deaths, ship.LastDeathPosition)).ToList().AsReadOnly())
+        {
+            FinalMeteor = world.LastMeteor?.Tick == Elapsed ? world.LastMeteor : null,
+            FinalEvents = savedEvents ?? world.Events()
+        };
     }
 }

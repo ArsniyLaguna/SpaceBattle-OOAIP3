@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using static SpaceBattle.CodeGen.SpecificationFields;
@@ -11,20 +10,16 @@ internal static class EffectValidator
 
     public static IReadOnlyList<EffectSpec> Read(JsonObject entry, string action, IReadOnlyList<string> parameters)
     {
-        if (entry["effects"] is not JsonArray list || list.Count == 0)
-            throw new InvalidDataException($"У действия '{action}' не заданы эффекты.");
+        var list = RequireNonEmptyArray(entry["effects"], $"У действия '{action}' не заданы эффекты.");
         var result = new List<EffectSpec>(list.Count);
         foreach (var node in list)
         {
-            if (node is not JsonObject effectEntry)
-                throw new InvalidDataException("Эффект должен быть объектом.");
+            var effectEntry = RequireNode<JsonObject>(node, "Эффект должен быть объектом.");
             ValidateProperties(effectEntry, "verb", "receiver", "args", "when");
             var verb = ReadString(effectEntry, "verb");
             var receiver = ReadString(effectEntry, "receiver");
-            if (!IsIdentifier(verb) || !IsIdentifier(receiver))
-                throw new InvalidDataException($"У действия '{action}' эффект должен иметь метод и получателя-идентификатора.");
-            if (!parameters.Contains(receiver!, StringComparer.Ordinal))
-                throw new InvalidDataException($"У действия '{action}' получатель '{receiver}' не является параметром адаптера.");
+            Require(AreIdentifiers(verb, receiver), $"У действия '{action}' эффект должен иметь метод и получателя-идентификатора.");
+            Require(parameters.Contains(receiver!, StringComparer.Ordinal), $"У действия '{action}' получатель '{receiver}' не является параметром адаптера.");
             var args = ReadArgs(effectEntry, action, parameters);
             var when = ReadOptionalString(effectEntry, "when");
             result.Add(new EffectSpec(verb!, receiver!, args, when));
@@ -34,11 +29,7 @@ internal static class EffectValidator
 
     private static IReadOnlyList<string> ReadArgs(JsonObject entry, string action, IReadOnlyList<string> parameters)
     {
-        var node = entry["args"];
-        if (node is null || node.GetValueKind() == JsonValueKind.Null)
-            return [];
-        if (node is not JsonArray list)
-            throw new InvalidDataException($"У действия '{action}' список аргументов должен быть массивом.");
+        var list = RequireNode<JsonArray>(entry["args"] ?? new JsonArray(), $"У действия '{action}' список аргументов должен быть массивом.");
         var result = new List<string>(list.Count);
         foreach (var item in list)
         {
@@ -51,8 +42,8 @@ internal static class EffectValidator
             {
                 throw new InvalidDataException($"У действия '{action}' аргумент должен быть строкой.");
             }
-            if (!parameters.Contains(token, StringComparer.Ordinal) && !StringLiteral.IsMatch(token ?? string.Empty))
-                throw new InvalidDataException($"У действия '{action}' некорректный аргумент '{token}'.");
+            Require(parameters.Contains(token, StringComparer.Ordinal) || StringLiteral.IsMatch(token ?? string.Empty),
+                $"У действия '{action}' некорректный аргумент '{token}'.");
             result.Add(token!);
         }
         return result;

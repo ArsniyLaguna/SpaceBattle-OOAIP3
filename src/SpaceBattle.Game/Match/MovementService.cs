@@ -9,24 +9,27 @@ internal interface IProjectileContacts
 internal sealed class MovementService(MatchWorld world, IDamageService damageService, IProjectileContacts projectiles)
 {
     private readonly record struct Contact(double? Fraction, Action Apply);
+    private static readonly OrderedChecks<(MatchShip Ship, Cell Next, MatchRules Rules), string> MoveChecks = new(
+        (static move => move.Next == move.Ship.Position, "no-displacement"),
+        (static move => !move.Rules.HasFuelForMove(move.Ship.Fuel), "no-fuel"));
 
     public void Move(MatchShip ship)
     {
         var start = ship.Position;
         var velocity = Cell.Velocity(ship.HeadingDegrees, world.Rules.ShipSpeed);
         var next = start.Add(velocity);
-        if (next == start) { ship.Reject("no-displacement"); return; }
-        if (!world.Rules.HasFuelForMove(ship.Fuel)) { ship.Reject("no-fuel"); return; }
-
-        var contact = FirstContact(ship, next, velocity);
-        if (projectiles.SurvivesCrossing(ship, next, contact.Fraction)) contact.Apply();
+        ship.Perform(MoveChecks.FirstFailure((ship, next, world.Rules)), () =>
+        {
+            var contact = FirstContact(ship, next, velocity);
+            if (projectiles.SurvivesCrossing(ship, next, contact.Fraction)) contact.Apply();
+        });
     }
 
     private Contact FirstContact(MatchShip ship, Cell end, Cell velocity)
     {
         var start = ship.Position;
         var radius = world.Rules.ShipRadius;
-        var wall = world.Map.Outside(end) ? world.Map.BoundaryFraction(start, end) : null;
+        var wall = world.Map.ExitFraction(start, end);
         var obstacle = world.Map.FirstObstacle(start, end, radius);
         var nearest = world.Ships.Where(other => other != ship)
             .Select(other => (Ship: other, Hit: Geometry.HitFraction(start, end, other.Position,
@@ -53,7 +56,7 @@ internal sealed class MovementService(MatchWorld world, IDamageService damageSer
     private void HitObstacle(MatchShip ship)
     {
         ship.SpendFuel();
-        damageService.Apply(ship, world.Rules.MaxHull, null);
+        damageService.Apply(ship, world.Rules.ObstacleDamage ?? world.Rules.MaxHull, null);
     }
 
     private void Collide(MatchShip ship, MatchShip other)

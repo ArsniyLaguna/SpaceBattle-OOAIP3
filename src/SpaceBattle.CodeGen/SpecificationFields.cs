@@ -1,4 +1,4 @@
-using System.Text.Json;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
@@ -7,6 +7,22 @@ namespace SpaceBattle.CodeGen;
 internal static class SpecificationFields
 {
     private static readonly Regex Identifier = new(@"^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.CultureInvariant);
+
+    internal static void Require([DoesNotReturnIf(false)] bool valid, string error)
+    {
+        if (!valid) throw new InvalidDataException(error);
+    }
+
+    internal static bool AreIdentifiers(params string?[] values) => values.All(IsIdentifier);
+
+    internal static T RequireNode<T>(JsonNode? node, string error) where T : JsonNode =>
+        node as T ?? throw new InvalidDataException(error);
+
+    internal static JsonArray RequireNonEmptyArray(JsonNode? node, string error)
+    {
+        Require(node is JsonArray { Count: > 0 }, error);
+        return (JsonArray)node;
+    }
 
     internal static string? ReadString(JsonObject entry, string property)
     {
@@ -23,18 +39,13 @@ internal static class SpecificationFields
     internal static void ValidateProperties(JsonObject entry, params string[] allowed)
     {
         foreach (var property in entry)
-            if (!allowed.Contains(property.Key, StringComparer.Ordinal))
-                throw new InvalidDataException($"Неизвестное поле '{property.Key}'.");
+            Require(allowed.Contains(property.Key, StringComparer.Ordinal), $"Неизвестное поле '{property.Key}'.");
     }
 
     internal static string? ReadOptionalString(JsonObject entry, string property)
     {
-        var node = entry[property];
-        if (node is null || node.GetValueKind() == JsonValueKind.Null)
-            return null;
         var value = ReadString(entry, property);
-        if (string.IsNullOrWhiteSpace(value))
-            throw new InvalidDataException($"Поле '{property}' не должно быть пустым.");
+        Require(value is null || !string.IsNullOrWhiteSpace(value), $"Поле '{property}' не должно быть пустым.");
         return value;
     }
 

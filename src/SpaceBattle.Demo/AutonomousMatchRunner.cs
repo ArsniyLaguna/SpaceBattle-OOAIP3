@@ -21,9 +21,13 @@ public sealed class AutonomousMatchRunner
         logger.Start(players.Length / 2);
         while (match.Result is null)
         {
-            var snapshot = match.Observe();
-            foreach (var player in players)
-                match.Submit(player, controller.Decide(player, snapshot));
+            // Демонстрационные пилоты по-прежнему принимают одно решение в секунду.
+            if (match.Elapsed % match.TicksPerSecond == 0)
+            {
+                var snapshot = match.Observe();
+                foreach (var player in players)
+                    match.Submit(player, controller.Decide(player, snapshot));
+            }
             foreach (var e in match.Tick()) logger.Event(e);
         }
         logger.Finish(match.Result);

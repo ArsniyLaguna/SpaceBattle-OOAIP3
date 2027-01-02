@@ -1,3 +1,4 @@
+using SpaceBattle.Engine;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using SpaceBattle.Game.Match;
@@ -11,7 +12,7 @@ public sealed record GameSettings
     public static GameSettings Load(string path)
     {
         var settings = SettingsFile.Read<GameSettings>(path);
-        if (settings.Match is null) throw new InvalidDataException("Не заданы настройки матча.");
+        Guard.Data(settings.Match is not null, "Не заданы настройки матча.");
         settings.Match.Validate();
         return settings;
     }

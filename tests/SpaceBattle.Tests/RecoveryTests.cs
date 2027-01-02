@@ -11,6 +11,101 @@ public sealed partial class ServerTests
     private static async Task<PlayerInfo> Info(MatchServer server, Connection user) =>
         Assert.IsType<PlayerInfo>(await server.Send(user, new("me")));
 
+    private static async Task WaitForRecovery(MatchServer server, Connection user, Request request)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+        while (await server.Send(user, request) is Failure) await Task.Delay(20, limit.Token);
+    }
+
+    [Fact]
+    public async Task MissingRosterIsRebuiltWithoutReplacingExistingRoster()
+    {
+        Guid id;
+        string token;
+        await using (var primary = Make())
+        {
+            token = await primary.Register();
+            id = await Start(primary, (await primary.Connect(token))!);
+        }
+        var store = new JsonCheckpoints(_dir.FullName);
+        var saved = Assert.Single(store.Candidates(id));
+        var roster = Path.Combine(_dir.FullName, "matches", $"{id}.members");
+        File.Delete(roster);
+        store.Save(saved);
+        Assert.Equal(saved.State.Players.Select(p => p.Player), store.Members(id));
+        var prior = File.ReadAllText(roster) + " ";
+        File.WriteAllText(roster, prior);
+        store.Save(saved);
+        Assert.Equal(prior, File.ReadAllText(roster));
+    }
+
+    [Fact]
+    public async Task LobbyFileOverridesServerModesAndInvalidFileIsRejected()
+    {
+        var config = _dir.FullName;
+        var path = Path.Combine(config, "lobby.json");
+        var args = new[] { "--configDir", config, "--urls", "http://127.0.0.1:0" };
+        File.WriteAllText(Path.Combine(config, "server.json"),
+            JsonSerializer.Serialize(new ServerOptions(16, 100, [2], 1000, 15, config)));
+        File.WriteAllText(path, "{");
+        await Assert.ThrowsAsync<JsonException>(() => ServerHost.Build(args));
+        File.WriteAllText(path, JsonSerializer.Serialize(new LobbyOptions([5])));
+        await using var app = await ServerHost.Build(args);
+        var server = (MatchServer)app.Services.GetService(typeof(MatchServer))!;
+        var user = await New(server);
+        Assert.Equal([5], Assert.IsType<int[]>(await server.Send(user, new("modes"))));
+    }
+
+    [Fact]
+    public async Task LastMemberLeavingRemovesOnlyTheirRoom()
+    {
+        await using var server = Make();
+        var owner = await New(server);
+        var member = await New(server);
+        var other = await New(server);
+        await server.Send(owner, new("create", Size: 2));
+        var id = Assert.Single(await Rooms(server, owner)).Id;
+        await server.Send(member, new("join", id));
+        await server.Send(other, new("create", Size: 5));
+        var second = (await Info(server, other)).Room;
+        await server.Disconnect(owner);
+        Assert.Equal(id, (await Info(server, member)).Room);
+        Assert.Equal(1, (await Rooms(server, member)).Single(r => r.Id == id).Count);
+        Assert.True(JsonSerializer.SerializeToElement(await server.Send(member, new("leave"))).GetProperty("left").GetBoolean());
+        Assert.False(JsonSerializer.SerializeToElement(await server.Send(member, new("leave"))).GetProperty("left").GetBoolean());
+        Assert.Equal(second, Assert.Single(await Rooms(server, other)).Id);
+        Assert.Equal(new Failure("room-unavailable"), await server.Send(member, new("join", id)));
+    }
+
+    [Fact]
+    public async Task MissingRosterDoesNotBlockOtherPlayers()
+    {
+        Guid id;
+        string token;
+        await using (var primary = Make())
+        {
+            token = await primary.Register();
+            id = await Start(primary, (await primary.Connect(token))!);
+        }
+        var folder = Path.Combine(_dir.FullName, "matches");
+        var marker = Path.Combine(folder, $"{id}.commit.json");
+        var roster = Path.Combine(folder, $"{id}.members");
+        File.Move(marker, marker + ".offline");
+        Directory.CreateDirectory(marker);
+        File.WriteAllText(roster, "[]");
+        await using var standby = Make();
+        await standby.Restore();
+        var player = await New(standby);
+        var create = new Request("create", Size: 2);
+        Assert.IsNotType<Failure>(await standby.Send(player, create));
+        var owner = (await standby.Connect(token))!;
+        Assert.Equal(new Failure("already-participating"), await standby.Send(owner, create));
+        Directory.Delete(marker);
+        File.Move(marker + ".offline", marker);
+        await WaitForRecovery(standby, owner, new("state"));
+        Assert.Single(await Rooms(standby, player));
+    }
+
     [Fact]
     public async Task WaitingRoomVisibleAndClearedOnLeave()
     {
@@ -56,6 +151,8 @@ public sealed partial class ServerTests
         await using var restarted = Make();
         await restarted.Restore();
         Assert.Null((await Info(restarted, (await restarted.Connect(token))!)).Game);
+        using var cleanup = new CancellationTokenSource(3000);
+        while (Directory.EnumerateFiles(path).Any()) await Task.Delay(20, cleanup.Token);
         Assert.Empty(Directory.GetFiles(path));
     }
 
@@ -79,7 +176,11 @@ public sealed partial class ServerTests
         Assert.Null((await Info(restored, first)).Game);
         Assert.IsNotType<Failure>(await restored.Send(first, new("create", Size: 2)));
         Assert.Equal(valid, (await State(restored, (await restored.Connect(b))!)).Game);
-        Assert.Equal(4, Directory.GetFiles(Path.Combine(dir, "damaged")).Length);
+        var damaged = Path.Combine(dir, "damaged");
+        using var cleanup = new CancellationTokenSource(3000);
+        while (!Directory.Exists(damaged) || Directory.GetFiles(damaged).Length < 5)
+            await Task.Delay(20, cleanup.Token);
+        Assert.Equal(5, Directory.GetFiles(damaged).Length);
     }
 
     [Fact]

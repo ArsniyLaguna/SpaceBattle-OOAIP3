@@ -15,7 +15,7 @@
     "meteorInterval": 10,
     "meteorRadius": 1,
     "shipSpeed": 1,
-    "torpedoSpeed": 1,
+    "torpedoSpeed": 10,
     "turnDegrees": 90,
     "shipRadius": 0.24,
     "obstacleRadius": 0.24,

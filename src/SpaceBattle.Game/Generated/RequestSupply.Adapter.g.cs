@@ -7,6 +7,6 @@ internal sealed class RequestSupplyAdapter(MatchShip ship, MatchWorld world) : I
 {
     public void RequestSupply()
     {
-        if (ship.RequestSupply(world.Elapsed)) world.Log("supply-requested", ship);
+        ship.RequestSupply(world);
     }
 }

@@ -14,6 +14,27 @@ public class BattleMatchTests
     private static void Act(BattleMatch game, string id, PlayerAction action) { game.Submit(id, action); game.Tick(); }
 
     [Fact]
+    public void RejectedOrdersDoNotEmitSuccessEventsOrChangeResources()
+    {
+        var game = New(Rules with { InitialAmmoFraction = 0, DeliverySeconds = 5 });
+        game.Submit("A", PlayerAction.Fire);
+        var events = game.Tick();
+        Assert.Equal("no-ammo", game.LastRefusal("A"));
+        Assert.Equal(0, State(game, "A").Ammo);
+        Assert.Equal(0, game.TorpedoCount);
+        Assert.DoesNotContain(events, e => e.Kind == "fire");
+
+        game.Submit("A", PlayerAction.RequestSupply);
+        Assert.Single(game.Tick(), e => e.Kind == "supply-requested");
+        Assert.Null(game.LastRefusal("A"));
+        var due = State(game, "A").DeliveryAt;
+        game.Submit("A", PlayerAction.RequestSupply);
+        Assert.DoesNotContain(game.Tick(), e => e.Kind == "supply-requested");
+        Assert.Equal("delivering", game.LastRefusal("A"));
+        Assert.Equal(due, State(game, "A").DeliveryAt);
+    }
+
+    [Fact]
     public void DefaultMatchHasTenPlayersAndStopsAt120Seconds()
     {
         var a = Enumerable.Range(1, 5).Select(i => $"A{i}").ToArray();
@@ -56,6 +77,17 @@ public class BattleMatchTests
     }
 
     [Fact]
+    public void ShotWithoutAmmoIsRejectedBeforeCheckingHeading()
+    {
+        var game = New(Rules with { InitialAmmoFraction = 0, TeamAInitialHeadingDegrees = 45 });
+
+        Act(game, "A", PlayerAction.Fire);
+
+        Assert.Equal("no-ammo", game.LastRefusal("A"));
+        Assert.Equal(0, game.TorpedoCount);
+    }
+
+    [Fact]
     public void BoundaryPreventsMovementWithoutSpendingFuel()
     {
         var game = New();
@@ -93,7 +125,7 @@ public class BattleMatchTests
     [Fact]
     public void EnemyTorpedoKillsScoresAndRespawns()
     {
-        var game = New(Rules with { Width = 5 });
+        var game = New(Rules with { Width = 5, TorpedoSpeed = 1 });
         Act(game, "A", PlayerAction.Fire);
         var events = game.Tick();
         Assert.Contains(events, e => e.Kind == "destroyed" && e.Player == "B");

@@ -5,4 +5,5 @@
     <None Include="../../src/SpaceBattle.Game/**/*" Exclude="../../src/SpaceBattle.Game/obj/**;../../src/SpaceBattle.Game/bin/**;../../src/SpaceBattle.Game/Generated/**" Link="codegen-fixture/src/SpaceBattle.Game/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/SpaceBattle.Configuration/**/*" Exclude="../../src/SpaceBattle.Configuration/obj/**;../../src/SpaceBattle.Configuration/bin/**" Link="codegen-fixture/src/SpaceBattle.Configuration/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup><ProjectReference Include="../../tools/Verify/Verify.csproj" /></ItemGroup>
 </Project>

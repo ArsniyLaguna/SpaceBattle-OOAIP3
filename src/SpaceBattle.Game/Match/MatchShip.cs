@@ -3,9 +3,15 @@ namespace SpaceBattle.Game.Match;
 internal sealed class MatchShip
 {
     private readonly MatchRules _rules;
-    public MatchShip(string player, int team, Cell spawn, MatchRules rules)
+    private static readonly OrderedChecks<MatchShip, string> FireChecks = new(
+        (static ship => !ship._rules.HasAmmoForShot(ship.Ammo), "no-ammo"),
+        (static ship => !ship._rules.IsAxisAligned(ship.HeadingDegrees), "heading"));
+    private readonly double _initialHeading;
+
+    public MatchShip(string player, int team, Cell spawn, double heading, MatchRules rules)
     {
         Player = player; Team = team; Spawn = spawn; _rules = rules;
+        _initialHeading = (heading % 360 + 360) % 360;
         Respawn();
     }
     public string Player { get; }
@@ -17,9 +23,12 @@ internal sealed class MatchShip
     public int Fuel { get; private set; }
     public int Ammo { get; private set; }
     public int Kills { get; private set; }
+    public Cell? LastDeathPosition { get; private set; }
     public int Deaths { get; private set; }
     public int? DeliveryAt { get; private set; }
     public int SupplyReadyAt { get; private set; }
+    private int RespawnUntil { get; set; }
+    public bool IsRespawning(int elapsed) => elapsed < RespawnUntil;
 
     public string? Refusal { get; private set; }
     public void BeginAction() => Refusal = null;
@@ -29,14 +38,15 @@ internal sealed class MatchShip
         return false;
     }
 
-    public PlayerState State() => new(Player, Team, Position, Spawn, HeadingDegrees, Hull, Fuel, Ammo, Kills, Deaths, DeliveryAt, SupplyReadyAt);
+    public PlayerState State() => new(Player, Team, Position, Spawn, HeadingDegrees, Hull, Fuel, Ammo, Kills, Deaths, DeliveryAt, SupplyReadyAt, LastDeathPosition, RespawnUntil);
     internal void Restore(PlayerState state)
     {
-        if (Player != state.Player || Team != state.Team || Spawn != state.Spawn ||
-            state.Position.IsOutside(_rules.Width, _rules.Height) || !double.IsFinite(state.HeadingDegrees) ||
-            state.Hull <= 0 || state.Hull > _rules.MaxHull || state.Ammo < 0 || state.Ammo > _rules.MaxAmmo ||
-            state.Fuel < 0 || state.Fuel > _rules.MaxFuel || state.Deaths < 0 || state.Kills < 0)
-            throw new InvalidDataException("Некорректное состояние корабля.");
+        const string invalid = "Некорректное состояние корабля.";
+        Guard.Data((Player, Team, Spawn) == (state.Player, state.Team, state.Spawn), invalid);
+        Guard.Data(state.Position.IsOnMap(_rules.Width, _rules.Height), invalid);
+        Guard.Data(double.IsFinite(state.HeadingDegrees), invalid);
+        Guard.Data(state is { Hull: > 0, Ammo: >= 0, Fuel: >= 0, Deaths: >= 0, Kills: >= 0 }, invalid);
+        Guard.Data(state.Hull <= _rules.MaxHull && state.Ammo <= _rules.MaxAmmo && state.Fuel <= _rules.MaxFuel, invalid);
         Position = state.Position;
         HeadingDegrees = state.HeadingDegrees;
         Hull = state.Hull;
@@ -44,8 +54,10 @@ internal sealed class MatchShip
         Ammo = state.Ammo;
         Kills = state.Kills;
         Deaths = state.Deaths;
+        LastDeathPosition = state.LastDeathPosition;
         DeliveryAt = state.DeliveryAt;
         SupplyReadyAt = state.SupplyReadyAt;
+        RespawnUntil = state.RespawnUntil;
     }
 
     public void TurnRight() => Rotate(_rules.TurnDegrees);
@@ -72,45 +84,52 @@ internal sealed class MatchShip
         ArgumentOutOfRangeException.ThrowIfLessThan(Fuel, _rules.FuelPerMove);
         Fuel -= _rules.FuelPerMove;
     }
-    public bool Fire()
+    // Отказ и все последствия успешного приказа обрабатываются вместе.
+    internal void Perform(string? refusal, Action execute)
     {
-        if (!_rules.HasAmmoForShot(Ammo)) return Reject("no-ammo");
-        if (!_rules.IsAxisAligned(HeadingDegrees)) return Reject("heading");
+        Refusal = refusal;
+        if (refusal is null) execute();
+    }
+
+    public void Fire(int elapsed, Action launch) => Perform(IsRespawning(elapsed) ? "respawning" : FireChecks.FirstFailure(this), () =>
+    {
         Ammo -= _rules.AmmoPerShot;
-        return true;
-    }
-    public bool RequestSupply(int time)
+        launch();
+    });
+
+    public void RequestSupply(MatchWorld world) =>
+        Perform(MatchRules.SupplyRefusal(DeliveryAt, SupplyReadyAt, world.Elapsed), () =>
+        {
+            DeliveryAt = checked(world.Elapsed + _rules.Ticks(_rules.DeliverySeconds));
+            world.Log("supply-requested", this);
+        });
+
+    internal void CompleteDelivery(int time)
     {
-        if (!MatchRules.CourierAvailable(DeliveryAt, SupplyReadyAt, time)) return Reject(DeliveryAt.HasValue ? "delivering" : "cooldown");
-        DeliveryAt = checked(time + _rules.DeliverySeconds);
-        return true;
-    }
-    public bool Deliver(int time)
-    {
-        if (DeliveryAt is null || time < DeliveryAt) return false;
         Fuel = _rules.MaxFuel;
         Ammo = _rules.MaxAmmo;
         StartCooldown(time);
-        return true;
     }
 
     private void StartCooldown(int time)
     {
         DeliveryAt = null;
-        SupplyReadyAt = checked(time + _rules.DeliveryCooldown);
+        SupplyReadyAt = checked(time + _rules.Ticks(_rules.DeliveryCooldown));
     }
-    public bool Damage(int damage, int time)
+    public void TakeDamage(int damage) => Hull = Math.Max(0, Hull - damage);
+
+    public void RegisterDeath(int time, int tick)
     {
-        Hull = Math.Max(0, Hull - damage);
-        if (Hull > 0) return false;
+        LastDeathPosition = Position;
+        RespawnUntil = checked(tick + _rules.Ticks(MatchRules.RespawnSeconds));
         Deaths++;
         if (DeliveryAt.HasValue) StartCooldown(time);
-        return true;
     }
+
     public void Respawn()
     {
         Position = Spawn;
-        HeadingDegrees = ((Team == 0 ? _rules.TeamAInitialHeadingDegrees : _rules.TeamBInitialHeadingDegrees) % 360 + 360) % 360;
+        HeadingDegrees = _initialHeading;
         Hull = (int)Math.Floor(_rules.MaxHull * _rules.InitialHullFraction);
         Fuel = (int)Math.Floor(_rules.MaxFuel * _rules.InitialFuelFraction);
         Ammo = (int)Math.Floor(_rules.MaxAmmo * _rules.InitialAmmoFraction);

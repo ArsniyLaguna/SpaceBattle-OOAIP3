@@ -6,10 +6,11 @@ internal static class RosterValidator
     {
         ArgumentNullException.ThrowIfNull(teamA);
         ArgumentNullException.ThrowIfNull(teamB);
-        if (teamA.Count != rules.TeamSize || teamB.Count != rules.TeamSize)
-            throw new ArgumentException("В обеих командах должно быть заданное число игроков.");
+        Guard.Argument(teamA.Count == rules.TeamSize && teamB.Count == rules.TeamSize,
+            "В обеих командах должно быть заданное число игроков.");
         var names = teamA.Concat(teamB).ToArray();
-        if (names.Any(string.IsNullOrWhiteSpace) || names.Distinct(StringComparer.Ordinal).Count() != names.Length)
-            throw new ArgumentException("Идентификаторы игроков должны быть непустыми и уникальными.");
+        Guard.Argument(names.All(name => !string.IsNullOrWhiteSpace(name)) &&
+            names.Distinct(StringComparer.Ordinal).Count() == names.Length,
+            "Идентификаторы игроков должны быть непустыми и уникальными.");
     }
 }

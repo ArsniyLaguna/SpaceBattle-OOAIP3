@@ -20,7 +20,7 @@ public sealed class CommandProcessor
 
     private readonly Channel<IWork> _queue;
     private readonly Task _loop;
-    private volatile bool _abort;
+    private volatile Action<IWork> _processWork = static work => work.Execute();
 
     private CommandProcessor(int capacity)
     {
@@ -34,7 +34,7 @@ public sealed class CommandProcessor
     {
         ArgumentNullException.ThrowIfNull(run);
         var work = new Work<T>(run);
-        if (!_queue.Writer.TryWrite(work)) throw new QueueUnavailableException();
+        QueueUnavailableException.ThrowIfUnavailable(!_queue.Writer.TryWrite(work));
         return work.Reply.Task;
     }
 
@@ -50,8 +50,7 @@ public sealed class CommandProcessor
     private async Task Process()
     {
         await foreach (var work in _queue.Reader.ReadAllAsync())
-            if (_abort) work.Cancel();
-            else work.Execute();
+            _processWork(work);
     }
 
     public Task SoftStop()
@@ -62,9 +61,15 @@ public sealed class CommandProcessor
 
     public Task HardStop()
     {
-        _abort = true;
+        _processWork = static work => work.Cancel();
         return SoftStop();
     }
 }
 
-public sealed class QueueUnavailableException : InvalidOperationException;
+public sealed class QueueUnavailableException : InvalidOperationException
+{
+    public static void ThrowIfUnavailable(bool unavailable)
+    {
+        if (unavailable) throw new QueueUnavailableException();
+    }
+}

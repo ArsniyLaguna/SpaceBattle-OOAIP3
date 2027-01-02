@@ -1,4 +1,5 @@
 using System.Text.Json;
+using SpaceBattle.Engine;
 using SpaceBattle.Game.Match;
 
 namespace SpaceBattle.Demo;
@@ -8,17 +9,17 @@ internal static class JsonResultWriter
     public static void Prepare(string output, params string[] inputs)
     {
         output = Path.GetFullPath(output);
-        if (Directory.Exists(output)) throw new IOException("Вместо файла результата указан каталог.");
+        Guard.Io(!Directory.Exists(output), "Вместо файла результата указан каталог.");
         var target = PhysicalPath(output);
-        if (inputs.Any(input => string.Equals(PhysicalPath(input), target, StringComparison.OrdinalIgnoreCase)))
-            throw new IOException("Файлы настроек и результата должны различаться.");
+        Guard.Io(!inputs.Any(input => string.Equals(PhysicalPath(input), target, StringComparison.OrdinalIgnoreCase)),
+            "Файлы настроек и результата должны различаться.");
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);
     }
 
     // Учитываем ссылки как на сам файл, так и на его родительские каталоги.
     private static string PhysicalPath(string path, int remaining = 40)
     {
-        if (remaining == 0) throw new IOException("Слишком много символических ссылок.");
+        Guard.Io(remaining != 0, "Слишком много символических ссылок.");
         var root = Path.GetPathRoot(path)!;
         var current = root;
         foreach (var part in path[root.Length..].Split(Path.DirectorySeparatorChar))

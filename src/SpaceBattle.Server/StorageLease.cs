@@ -19,20 +19,21 @@ public sealed class StorageLease : IDisposable
         {
             token.ThrowIfCancellationRequested();
             try { return new StorageLease(directory); }
-            catch (IOException error) when (retryMilliseconds > 0)
+            catch (IOException error) when (retryMilliseconds > 0 && IsContention(error))
             {
                 if (lastError != error.HResult)
                 {
                     lastError = error.HResult;
-                    var busy = OperatingSystem.IsWindows() ? (error.HResult & 0xffff) is 32 or 33
-                        : error.HResult == (OperatingSystem.IsMacOS() ? 35 : 11);
-                    var reason = busy ? "Active writer" : "Storage error";
-                    Console.Error.WriteLine($"{reason}, retrying {directory} ({error.HResult}): {error.Message}");
+                    Console.Error.WriteLine($"Cannot acquire writer.lock, retrying {directory} ({error.HResult}): {error.Message}");
                 }
                 await Task.Delay(retryMilliseconds, token);
             }
         }
     }
+
+    // ERROR_SHARING_VIOLATION либо EWOULDBLOCK от flock.
+    private static bool IsContention(IOException error) =>
+        (error.HResult & 0xffff) == (OperatingSystem.IsWindows() ? 32 : OperatingSystem.IsMacOS() ? 35 : 11);
 
     public void Dispose() => _handle.Dispose();
 }

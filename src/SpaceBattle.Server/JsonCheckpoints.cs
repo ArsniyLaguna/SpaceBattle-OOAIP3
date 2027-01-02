@@ -1,15 +1,15 @@
-using System.Security.Cryptography;
 using System.Text.Json;
+using System.Diagnostics;
 
 namespace SpaceBattle.Server;
 
 public sealed class JsonCheckpoints : ICheckpoints
 {
-    private sealed record Envelope(int Version, byte[] Payload, string Digest);
-    private sealed record Commit(int Version, int Slot, string Digest);
     private readonly string _directory;
-    public JsonCheckpoints(string directory)
+    private readonly ILogger<JsonCheckpoints>? _timing;
+    public JsonCheckpoints(string directory, ILogger<JsonCheckpoints>? timing = null)
     {
+        _timing = timing;
         _directory = Path.Combine(directory, "matches");
         Directory.CreateDirectory(_directory);
     }
@@ -20,68 +20,119 @@ public sealed class JsonCheckpoints : ICheckpoints
 
     private string Manifest(Guid id) => Path.Combine(_directory, $"{id}.commit.json");
 
+    private string Backup(Guid id) => Path.Combine(_directory, $"{id}.backup.json");
+
     private string Roster(Guid id) => Path.Combine(_directory, $"{id}.members");
 
     public string[] Members(Guid id)
     {
-        try { return JsonSerializer.Deserialize<string[]>(File.ReadAllBytes(Roster(id))) ?? []; }
-        catch (FileNotFoundException)
+        try
         {
-            // Старое хранилище может не содержать отдельного состава.
-            for (int i = 0; i < 2; i++)
-            {
-                try
-                {
-                    if (Read(id, Slot(id, i), i) is {} saved)
-                        return saved.State.Players.Select(p => p.Player).ToArray();
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException) { }
-            }
-            return [];
+            var members = JsonSerializer.Deserialize<string[]>(File.ReadAllBytes(Roster(id)));
+            if (members is { Length: > 0 } && members.All(p => !string.IsNullOrEmpty(p))) return members;
+        }
+        catch (Exception ex) when (ex is JsonException || StorageError.IsRecoveryUnavailable(ex)) { }
+        // Состав неизменен, для него годится и предыдущий снимок.
+        return Enumerable.Range(0, 2).Select(ReadLegacySlot).OfType<Checkpoint>().Take(1)
+            .SelectMany(saved => saved.State.Players).Select(player => player.Player).ToArray();
+
+        Checkpoint? ReadLegacySlot(int index)
+        {
+            try { return SnapshotEnvelope.Load(id, Slot(id, index)); }
+            catch (Exception ex) when (StorageError.IsRecoveryUnavailable(ex)) { return null; }
         }
     }
 
-    private IEnumerable<string> Files(Guid id) => [Slot(id, 0), Slot(id, 1), Replica(id), Manifest(id)];
+    private IEnumerable<string> Files(Guid id) => [Slot(id, 0), Slot(id, 1), Replica(id), Backup(id), Manifest(id)];
 
     public void Save(Checkpoint checkpoint)
     {
-        if (!Exists(Roster(checkpoint.Id)))
-            AtomicJson.Write(Roster(checkpoint.Id), checkpoint.State.Players.Select(p => p.Player).ToArray());
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(checkpoint);
-        var envelope = new Envelope(2, bytes, Convert.ToHexString(SHA256.HashData(bytes)));
-        var manifestPath = Manifest(checkpoint.Id);
-        Commit? committed;
-        if (Exists(manifestPath))
-        {
-            // Повреждённая отметка не даёт безопасно определить, какой снимок был подтверждён.
-            committed = JsonSerializer.Deserialize<Commit>(File.ReadAllBytes(manifestPath));
-            if (committed is not { Version: 1, Slot: >= 0 and <= 1, Digest: not null })
-                throw new InvalidDataException("Invalid checkpoint commit marker");
-            if (ReadEnvelope(Slot(checkpoint.Id, committed.Slot), committed.Digest) is null)
-            {
-                var replica = ReadEnvelope(Replica(checkpoint.Id), committed.Digest)
-                    ?? throw new InvalidDataException("No readable committed checkpoint copy");
-                // Repair the authoritative slot before the next transaction can replace the replica.
-                AtomicJson.Write(Slot(checkpoint.Id, committed.Slot), replica);
-            }
-        }
-        else
-        {
-            // Legacy migration: first anchor the best existing copy before replacing any data.
-            var old = FindLegacy(checkpoint.Id);
-            if (old is { } saved)
-            {
-                AtomicJson.Write(Slot(checkpoint.Id, 0), saved.Envelope);
-                committed = new Commit(1, 0, saved.Digest);
-            }
-            else committed = new Commit(1, 0, string.Empty);
-            AtomicJson.Write(manifestPath, committed);
-        }
-        var target = committed.Digest.Length == 0 ? checkpoint.State.Elapsed % 2 : 1 - committed.Slot;
+        EnsureRoster(checkpoint);
+        var envelope = SnapshotEnvelope.Pack(checkpoint);
+        var initial = checkpoint.State.Elapsed % 2;
+        var target = ReadCurrent(checkpoint.Id) is { } committed
+            ? NextSlot(checkpoint.Id, committed, initial) : Migrate(checkpoint.Id, initial);
         AtomicJson.Write(Slot(checkpoint.Id, target), envelope);
         AtomicJson.Write(Replica(checkpoint.Id), envelope);
-        // The manifest is the commit point; no fallible IO follows it.
-        AtomicJson.Write(manifestPath, new Commit(1, target, envelope.Digest));
+        Publish(checkpoint.Id, new CheckpointCommit(1, target, envelope.Digest).Seal());
+    }
+
+    public void Record(Guid id, int elapsed, string[] players, Intent[]? completed, Intent[] pending,
+        Func<Checkpoint> capture)
+    {
+        var started = Stopwatch.GetTimestamp();
+        var current = ReadCurrent(id);
+        if (current == null) { Save(capture()); return; } // Миграция без маркера.
+        var start = completed == null ? elapsed : elapsed - 1;
+        var journal = current.Journal ?? new CommandJournal(start, start, null, [], []);
+        journal = journal.Record(elapsed, players, completed, pending);
+        var rotate = elapsed - journal.Active == CommandJournal.Interval;
+        if (rotate)
+        {
+            var slot = NextSlot(id, current, 0);
+            var snapshot = SnapshotEnvelope.Pack(capture());
+            AtomicJson.Write(Slot(id, slot), snapshot, flushToDisk: false);
+            journal = journal.Rotate(current.Digest);
+            // До первого оборота второй копией служит реплика начального мира.
+            if (current.PreviousDigest() == null) File.Delete(Replica(id));
+            current = current with { Slot = slot, Digest = snapshot.Digest };
+        }
+        // Такт подтверждаем после замены файла. Физическую запись планирует ОС.
+        Publish(id, current.WithJournal(journal), flushToDisk: false);
+        if (_timing?.IsEnabled(LogLevel.Debug) == true)
+            _timing.LogDebug("storage {Kind} {ElapsedUs}", rotate ? "snapshot" : "journal",
+                (long)Stopwatch.GetElapsedTime(started).TotalMicroseconds);
+    }
+
+    private void Publish(Guid id, CheckpointCommit commit, bool flushToDisk = true)
+    {
+        // После фиксации нельзя ни откатиться к старому маркеру, ни ответить отказом.
+        var backup = Backup(id);
+        File.Delete(backup);
+        AtomicJson.Write(Manifest(id), commit, flushToDisk);
+        try { AtomicJson.Write(backup, commit, flushToDisk); }
+        catch (Exception ex) when (StorageError.IsTransient(ex))
+        {
+            Console.Error.WriteLine($"Checkpoint {id} committed without backup marker: {ex.Message}");
+        }
+    }
+
+    private SnapshotEnvelope Rebuild(Guid id, CheckpointCommit commit)
+    {
+        var journal = commit.Journal!;
+        var previous = SnapshotEnvelope.Load(id, Slot(id, 1 - commit.Slot), digest: journal.PreviousDigest)
+            ?? throw new InvalidDataException("No previous snapshot");
+        var recovered = SnapshotEnvelope.Pack(journal.Replay(previous, rebuildActive: true));
+        Guard.Data(recovered.Digest == commit.Digest, "Replay differs from committed snapshot");
+        return recovered;
+    }
+
+    private int NextSlot(Guid id, CheckpointCommit committed, int initial)
+    {
+        if (committed.Digest.Length == 0) return initial;
+        var slot = Slot(id, committed.Slot);
+        if (SnapshotEnvelope.ReadAvailable(slot, committed.Digest) is null)
+        {
+            var replica = committed.PreviousDigest() != null ? Rebuild(id, committed) :
+                SnapshotEnvelope.ReadAvailable(Replica(id), committed.Digest) ?? throw new InvalidDataException("No readable committed checkpoint copy");
+            // Восстанавливаем подтверждённый слот до замены реплики.
+            AtomicJson.Write(slot, replica);
+        }
+        return 1 - committed.Slot;
+    }
+
+    private int Migrate(Guid id, int initial)
+    {
+        // До замены данных закрепляем лучшую копию старого формата.
+        var digest = string.Empty;
+        if (FindLegacy(id) is { } old)
+        {
+            AtomicJson.Write(Slot(id, 0), old);
+            digest = old.Digest;
+            initial = 1;
+        }
+        AtomicJson.Write(Manifest(id), new CheckpointCommit(1, 0, digest));
+        return initial;
     }
 
     public IEnumerable<Guid> Ids() => Directory.EnumerateFiles(_directory, "*.json")
@@ -90,102 +141,82 @@ public sealed class JsonCheckpoints : ICheckpoints
 
     public IEnumerable<Checkpoint> Candidates(Guid id)
     {
-        var manifestPath = Manifest(id);
-        if (Exists(manifestPath))
+        IEnumerable<Checkpoint> copies;
+        try { copies = ReadCurrent(id) is { } commit ? Confirmed(id, commit) : LegacyCandidates(id); }
+        catch (Exception ex) when (ex is JsonException or InvalidDataException) { yield break; }
+
+        foreach (var copy in copies) yield return copy;
+    }
+
+    private IEnumerable<Checkpoint> Confirmed(Guid id, CheckpointCommit commit)
+    {
+        var unavailable = false;
+        var previous = commit.PreviousDigest();
+        var fallback = previous == null ? Replica(id) : Slot(id, 1 - commit.Slot);
+        foreach (var (path, digest) in new[] { (Slot(id, commit.Slot), commit.Digest), (fallback, previous ?? commit.Digest) })
         {
-            Commit? commit;
-            try { commit = JsonSerializer.Deserialize<Commit>(File.ReadAllBytes(manifestPath)); }
-            catch (JsonException) { yield break; }
-            if (commit is not { Version: 1, Slot: >= 0 and <= 1, Digest: not null }) yield break;
-            var unavailable = false;
-            foreach (var path in new[] { Slot(id, commit.Slot), Replica(id) })
+            Checkpoint? copy;
+            try { copy = SnapshotEnvelope.Load(id, path, digest: digest); }
+            catch (Exception ex) when (StorageError.IsRecoveryUnavailable(ex)) { unavailable = true; continue; }
+            if (copy is null)
             {
-                Checkpoint? copy;
-                try { copy = Read(id, path, null, commit.Digest); }
-                catch (Exception ex) when (IsUnavailable(ex)) { unavailable = true; continue; }
-                if (copy is { } saved) { yield return saved; yield break; }
+                unavailable |= digest.Length != 0 && !File.Exists(path);
+                continue;
             }
-            // Временно недоступная копия не доказывает повреждение: матч ждёт повторного чтения.
-            if (unavailable) throw new IOException("Committed checkpoint is temporarily unreadable");
+            yield return commit.Journal is { } journal ? journal.Replay(copy) : copy;
             yield break;
         }
-        var valid = new List<Checkpoint>(3);
-        foreach (var (path, parity) in new (string, int?)[]
-            { (Slot(id, 0), 0), (Slot(id, 1), 1), (Replica(id), null) })
-        {
-            if (Read(id, path, parity) is { } saved) valid.Add(saved);
-        }
+        // Временно недоступная копия не доказывает повреждение.
+        Guard.Io(!unavailable, "Committed checkpoint is temporarily unreadable");
+    }
+
+    private IEnumerable<Checkpoint> LegacyCandidates(Guid id)
+    {
+        var paths = new (string Path, int? Parity)[]
+            { (Slot(id, 0), 0), (Slot(id, 1), 1), (Replica(id), null) };
         // При незавершённой записи основная копия может быть новее в пределах того же такта.
-        foreach (var saved in valid.OrderByDescending(c => c.State.Elapsed).DistinctBy(c => c.State.Elapsed))
-            yield return saved;
+        var valid = paths.Select(slot => SnapshotEnvelope.Load(id, slot.Path, slot.Parity)).OfType<Checkpoint>();
+        return valid.OrderByDescending(c => c.State.Elapsed).DistinctBy(c => c.State.Elapsed);
     }
 
-    private sealed record LegacyCopy(Envelope Envelope, string Digest, int Elapsed);
+    private SnapshotEnvelope? FindLegacy(Guid id) =>
+        new[] { Slot(id, 0), Slot(id, 1), Replica(id) }
+            .Select(path => SnapshotEnvelope.ReadAvailable(path)).OfType<SnapshotEnvelope>()
+            .Select(entry => new { Entry = entry, Saved = entry.Decode(id) })
+            .Where(copy => copy.Saved != null)
+            .MaxBy(copy => copy.Saved!.State.Elapsed)?.Entry;
 
-    private LegacyCopy? FindLegacy(Guid id)
+    private void EnsureRoster(Checkpoint checkpoint)
     {
-        var copies = new List<LegacyCopy>();
-        foreach (var path in new[] { Slot(id, 0), Slot(id, 1), Replica(id) })
-        {
-            try
-            {
-                var envelope = JsonSerializer.Deserialize<Envelope>(File.ReadAllBytes(path));
-                if (envelope is not null && Valid(envelope) && Read(id, path, null) is { } saved)
-                    copies.Add(new LegacyCopy(envelope, envelope.Digest, saved.State.Elapsed));
-            }
-            catch (FileNotFoundException) { }
-            catch (DirectoryNotFoundException) { }
-            catch (JsonException) { }
-        }
-        return copies.OrderByDescending(c => c.Elapsed).FirstOrDefault();
+        var path = Roster(checkpoint.Id);
+        try { _ = File.GetAttributes(path); return; }
+        catch (FileNotFoundException) { }
+        catch (DirectoryNotFoundException) { }
+        AtomicJson.Write(path, checkpoint.State.Players.Select(p => p.Player).ToArray());
     }
 
-    private static bool IsUnavailable(Exception ex) => ex is IOException or UnauthorizedAccessException or NotSupportedException;
-
-    private static bool Exists(string path)
+    private CheckpointCommit? ReadCurrent(Guid id)
     {
-        try { _ = File.GetAttributes(path); return true; }
-        catch (FileNotFoundException) { return false; }
-        catch (DirectoryNotFoundException) { return false; }
+        CheckpointCommit? current;
+        try { current = CheckpointCommit.Read(Manifest(id)); }
+        catch (Exception error) when (error is JsonException or InvalidDataException)
+        {
+            // Повреждённую отметку нельзя принять за старый формат без маркера.
+            if (RestoreBackup(id) is { } restored) return restored;
+            throw;
+        }
+        if ((current ?? RestoreBackup(id)) is { } confirmed) return confirmed;
+        foreach (var path in new[] { Replica(id), Slot(id, 0), Slot(id, 1) })
+            if (SnapshotEnvelope.ReadAvailable(path)?.RequiresCommit == true)
+                throw new IOException($"Missing both commit markers for {id}");
+        return null;
     }
 
-    private static bool Valid(Envelope entry) => entry.Payload != null &&
-        Convert.ToHexString(SHA256.HashData(entry.Payload)) == entry.Digest;
-
-    private static Envelope? ReadEnvelope(string path, string digest)
+    private CheckpointCommit? RestoreBackup(Guid id)
     {
-        try
-        {
-            var envelope = JsonSerializer.Deserialize<Envelope>(File.ReadAllBytes(path));
-            return envelope is not null && Valid(envelope) && envelope.Digest == digest ? envelope : null;
-        }
-        catch (FileNotFoundException) { return null; }
-        catch (DirectoryNotFoundException) { return null; }
-        catch (JsonException) { return null; }
-    }
-
-    private static Checkpoint? Read(Guid id, string path, int? parity, string? digest = null)
-    {
-        try
-        {
-            var entry = JsonSerializer.Deserialize<Envelope>(File.ReadAllBytes(path));
-            if (entry is null || !Valid(entry) || (digest is not null && entry.Digest != digest))
-                return null;
-            var checkpoint = entry.Version switch
-            {
-                1 => LegacyReplay.Import(entry.Payload),
-                2 => JsonSerializer.Deserialize<Checkpoint>(entry.Payload),
-                _ => throw new NotSupportedException($"Unsupported checkpoint version {entry.Version}")
-            };
-            return checkpoint is { State: not null, Last: not null } && checkpoint.Id == id &&
-                (parity is null || checkpoint.State.Elapsed % 2 == parity) ? checkpoint : null;
-        }
-        catch (FileNotFoundException) { return null; }
-        catch (Exception ex) when (ex is JsonException or InvalidDataException or ArgumentException
-            or InvalidOperationException or KeyNotFoundException or NullReferenceException or OverflowException)
-        {
-            return null;
-        }
+        var backup = CheckpointCommit.Read(Backup(id));
+        if (backup != null) AtomicJson.Write(Manifest(id), backup);
+        return backup;
     }
 
     public void Quarantine(Guid id)
@@ -193,8 +224,8 @@ public sealed class JsonCheckpoints : ICheckpoints
         File.Delete(Roster(id));
         var target = Path.Combine(_directory, "damaged");
         Directory.CreateDirectory(target);
-        foreach (var file in Files(id))
-            if (File.Exists(file)) File.Move(file, Path.Combine(target, Path.GetFileName(file)), true);
+        foreach (var file in Files(id).Where(File.Exists))
+            File.Move(file, Path.Combine(target, Path.GetFileName(file)), true);
     }
 
     public void Delete(Guid id)

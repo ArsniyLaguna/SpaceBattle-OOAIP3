@@ -12,11 +12,12 @@ public static class Geometry
         var b = 2 * (ox * dx + oy * dy);
         var c = ox * ox + oy * oy - radius * radius;
         // Из совпавших точек разрешаем разъехаться; не блокируем движение наружу.
-        if (allowSeparation && c <= 0 && b >= 0) return null;
-        if (c <= 0) return 0;
+        if (c <= 0) return allowSeparation && b >= 0 ? null : 0;
         var discriminant = b * b - 4 * a * c;
-        if (discriminant < 0) return null;
         var hit = (-b - Math.Sqrt(discriminant)) / (2 * a);
-        return hit >= 0 && hit <= 1 ? hit : null;
+        // Отрицательный дискриминант даёт NaN, который не проходит проверку отрезка.
+        return OnSegment(hit);
     }
+
+    internal static double? OnSegment(double fraction) => fraction is >= 0 and <= 1 ? fraction : null;
 }

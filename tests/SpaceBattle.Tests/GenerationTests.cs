@@ -61,7 +61,13 @@ public sealed class GenerationTests
             File.WriteAllText(Path.Combine(temp.FullName, "rules.json"), """{"pipeline":[{"name":"Advance"}]}""");
             Assert.Throws<InvalidDataException>(() => new CodeGenerator().Generate(Templates, spec));
             var generator = new CodeGenerator(stages => Assert.Equal("Advance", Assert.Single(stages).Name));
-            Assert.Contains("tick.Advance();", generator.Generate(Templates, spec)["MatchPipeline.g.cs"]);
+            Assert.Contains("static tick => tick.Advance()", generator.Generate(Templates, spec)["MatchPipeline.g.cs"]);
+
+            var customTemplates = Directory.CreateDirectory(Path.Combine(temp.FullName, "templates"));
+            foreach (var path in Directory.EnumerateFiles(Templates, "*.txt"))
+                File.Copy(path, Path.Combine(customTemplates.FullName, Path.GetFileName(path)));
+            File.WriteAllText(Path.Combine(customTemplates.FullName, "Pipeline.txt"), "{{Steps}}");
+            Assert.Equal("tick.Advance();", generator.Generate(customTemplates.FullName, spec)["MatchPipeline.g.cs"]);
         }
         finally { temp.Delete(true); }
     }

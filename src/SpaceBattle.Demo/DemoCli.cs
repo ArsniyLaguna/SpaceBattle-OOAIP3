@@ -23,12 +23,12 @@ public static class DemoCli
             var demoPath = Path.Combine(directory, "demo.json");
             var map = SettingsFile.BuiltIn<MapSettings>("map.json");
             var fixedRules = SettingsFile.BuiltIn<GameSettings>("match.json").Match;
+            var demo = DemoSettings.Load(demoPath);
             settings = settings with { Match = settings.Match with
             {
-                Width = fixedRules.Width, Height = fixedRules.Height, SpawnInset = fixedRules.SpawnInset,
+                TicksPerSecond = demo.TicksPerSecond, Width = fixedRules.Width, Height = fixedRules.Height, SpawnInset = fixedRules.SpawnInset,
                 TeamASpawnPoints = null, TeamBSpawnPoints = null
             }};
-            var demo = DemoSettings.Load(demoPath);
             operation = "подготовить файл результата";
             var path = Path.GetFullPath(args.Length > 1 ? args[1] : demo.ResultFile);
             JsonResultWriter.Prepare(path, config, mapPath, demoPath);
@@ -43,13 +43,7 @@ public static class DemoCli
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
             or InvalidDataException or JsonException or InvalidOperationException or KeyNotFoundException or NotSupportedException)
         {
-            var detail = ex switch
-            {
-                FileNotFoundException missing => $"Файл не найден: {missing.FileName}",
-                ArgumentOutOfRangeException range => $"Недопустимое значение параметра {range.ParamName}. {range.Message}",
-                _ => ex.Message
-            };
-            error.WriteLine($"Не удалось {operation}. {detail}");
+            error.WriteLine($"Не удалось {operation}. {ex.Message}");
             return 1;
         }
     }

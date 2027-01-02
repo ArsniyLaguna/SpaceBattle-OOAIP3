@@ -5,3 +5,4 @@ TestResults/
 match-result.json
 server-data/
 .empryo/
+*.token

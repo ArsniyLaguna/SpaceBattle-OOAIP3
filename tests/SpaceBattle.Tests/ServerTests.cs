@@ -11,6 +11,19 @@ namespace SpaceBattle.Tests;
 
 public sealed partial class ServerTests : IDisposable
 {
+    [Theory]
+    [InlineData(2, 1, 0, 15)]
+    [InlineData(1, 2, 1, -15)]
+    [InlineData(3, 3, null, 0)]
+    public void WinnerAndRatingAgreeForBothTeams(int a, int b, int? winner, int changeA)
+    {
+        var result = new MatchResult(a, b, [new("B", 1, 0, 0), new("A", 0, 0, 0)]);
+        Assert.Equal(winner, result.Winner);
+        var changes = Rating.Changes(result, 15);
+        Assert.Equal(changeA, changes["A"]);
+        Assert.Equal(-changeA, changes["B"]);
+    }
+
     private static string CommittedSlot(string folder, Guid id)
     {
         using var marker = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, $"{id}.commit.json")));
@@ -40,6 +53,46 @@ public sealed partial class ServerTests : IDisposable
         var room = Assert.Single(await Rooms(server, first));
         for (int i = 0; i < 3; i++) await server.Send(await New(server), new("join", room.Id));
         return room.Id;
+    }
+
+    [Fact]
+    public async Task RouterPreservesErrorPriorityAndDoesNotMutateRoomsOnFailure()
+    {
+        await using var server = Make();
+        var token = await server.Register();
+        var link = (await server.Connect(token))!;
+        async Task<string> Error(Request request) =>
+            Assert.IsType<Failure>(await server.Send(link, request)).Error;
+
+        Assert.Equal("invalid-request", await Error(new(null!)));
+        Assert.Equal("invalid-request", await Error(new("create")));
+        Assert.Equal("invalid-request", await Error(new("create", Size: 0)));
+        Assert.Equal("invalid-request", await Error(new("join")));
+        Assert.Equal("room-unavailable", await Error(new("join", Guid.Empty)));
+        Assert.Equal("no-game", await Error(new("act")));
+        Assert.Null(Assert.IsType<PlayerInfo>(await server.Send(link, new("me"))).Result);
+        Assert.Empty(await Rooms(server, link));
+
+        await server.Send(link, new("create", Size: 2));
+        Assert.Equal("already-participating", await Error(new("join")));
+        Assert.Equal("already-participating", await Error(new("create")));
+        var replacement = (await server.Connect(token))!;
+        Assert.Equal("session-expired", await Error(new("join")));
+        Assert.Equal("session-expired", await Error(new(null!)));
+        Assert.Single(await Rooms(server, replacement));
+    }
+
+    [Fact]
+    public void RenameDoesNotWriteForUnknownTokenAndPersistsForKnownToken()
+    {
+        var users = new JsonUsers(_dir.FullName);
+        var hash = new string('A', 64);
+        Assert.Null(users.Rename(hash, ""));
+        Assert.False(File.Exists(Path.Combine(_dir.FullName, "users.json")));
+        var profile = users.Register(hash, 1000);
+        Assert.Equal(profile.Id, users.Rename(hash, "Пилот")!.Id);
+        Assert.Throws<ArgumentException>(() => users.Rename(hash, ""));
+        Assert.Equal("Пилот", new JsonUsers(_dir.FullName).Find(hash)!.Name);
     }
 
     [Fact]
@@ -90,9 +143,10 @@ public sealed partial class ServerTests : IDisposable
         var turn = new Request("act", Action: PlayerAction.TurnLeft, Game: id, Tick: state.State.Elapsed + 1);
         Assert.IsType<Failure>(await server.Send(a, turn with { Game = other }));
         Assert.IsType<Failure>(await server.Send(b, turn));
-        Assert.IsNotType<Failure>(await server.Send(a, turn));
-        Assert.IsType<Failure>(await server.Send(a, turn));
+        var pending = server.Send(a, turn);
+        Assert.Equal(new Failure("limit"), await server.Send(a, turn));
         await server.Disconnect(a);
+        Assert.Equal(new Failure("inactive"), await pending);
         await Task.Delay(650);
         var resumed = (await server.Connect(token))!;
         var next = await State(server, resumed);
@@ -140,7 +194,8 @@ public sealed partial class ServerTests : IDisposable
         }
         Assert.Equal(JsonSerializer.Serialize(control.Capture()), JsonSerializer.Serialize(saved.State));
         expected = expected with { State = control.Observe() };
-        File.Copy(Path.Combine(_dir.FullName, "users.json"), Path.Combine(target, "users.json"));
+        foreach (var entry in Directory.GetFiles(_dir.FullName, "*.json*"))
+            File.Copy(entry, Path.Combine(target, Path.GetFileName(entry)));
         Directory.CreateDirectory(Path.Combine(target, "matches"));
         foreach (var f in Directory.GetFiles(Path.Combine(_dir.FullName, "matches")))
             File.Copy(f, Path.Combine(target, "matches", Path.GetFileName(f)));
@@ -177,6 +232,8 @@ public sealed partial class ServerTests : IDisposable
         var b = users.Register(new string('B', 64), 100);
         var result = new MatchResult(0, 1, [new(a.Id, 0, 0, 1), new(b.Id, 1, 1, 0)]);
         var id = Guid.NewGuid();
+        Assert.Throws<InvalidDataException>(() => users.Complete(id, result, Rating.Changes(result, 15)));
+        users.Begin(id, [a.Id, b.Id]);
         users.Complete(id, result, Rating.Changes(result, 15));
         users.Complete(id, result, Rating.Changes(result, 15));
         Assert.Equal(0, users.Find(new string('A', 64))!.Rating);
@@ -216,6 +273,15 @@ public sealed partial class ServerTests : IDisposable
         Assert.True(named.IsSuccessStatusCode);
         using var rejected = await client.PostAsync(address + "/register", new StringContent("{\"name\":\"x\"}", Encoding.UTF8, "application/json"), ct);
         Assert.Equal(System.Net.HttpStatusCode.BadRequest, rejected.StatusCode);
+        using var oversized = await client.PostAsync(address + "/register",
+            new StringContent(new string(' ', 4097), Encoding.UTF8, "application/json"), ct);
+        Assert.Equal(System.Net.HttpStatusCode.RequestEntityTooLarge, oversized.StatusCode);
+        using var tooLargeWithName = await client.PostAsync(address + "/register?name=Pilot",
+            new StringContent(new string(' ', 4097)), ct);
+        Assert.Equal(System.Net.HttpStatusCode.RequestEntityTooLarge, tooLargeWithName.StatusCode);
+        using var brokenName = await client.PostAsync(address + "/register",
+            new StringContent("""{"name":"\uD800"}"""), ct);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, brokenName.StatusCode);
         var uri = new Uri(address.Replace("http:", "ws:") + "/play");
         using var invalid = new ClientWebSocket();
         await Assert.ThrowsAsync<WebSocketException>(() => invalid.ConnectAsync(uri, ct));
@@ -234,9 +300,19 @@ public sealed partial class ServerTests : IDisposable
         Assert.Contains("invalid-json", await Call("""{"op":"act","action":1}"""));
         Assert.Contains("no-game", await Call("""{"op":"act","action":"fire"}"""));
         Assert.Contains("invalid-json", await Call("""{"op":"act","action":"TurnRight, Fire"}"""));
+        Assert.Contains("invalid-json", await Call("""{"op":"create","size":2,"rules":{"meteorShape":"Square, Circle"}}"""));
         Assert.Contains("rating", await Call("""{"op":"me"}"""));
-        Assert.Contains("room", await Call("""{"op":"create","size":2}"""));
-        Assert.Contains("teamSize", await Call("""{"op":"rooms"}"""));
+        Assert.Contains("invalid-json", await Call("""{"op":"create","size":2,"rules":{"ticksPerSecond":8}}"""));
+        Assert.Contains("invalid-rules", await Call("""{"op":"create","size":2,"rules":{"maxHull":0}}"""));
+        Assert.Contains("invalid-rules", await Call("""{"op":"create","size":2,"rules":{"maxAmmo":2,"ammoPerShot":3}}"""));
+        Assert.Contains("invalid-request", await Call("""{"op":"join","rules":{"maxHull":500}}"""));
+        Assert.Equal("[]", await Call("""{"op":"rooms"}"""));
+        Assert.Contains("room", await Call("""{"op":"create","size":2,"rules":{"maxHull":240,"torpedoDamage":35}}"""));
+        var rooms = JsonSerializer.Deserialize<JsonElement>(await Call("""{"op":"rooms"}"""));
+        var rules = rooms[0].GetProperty("settings").GetProperty("rules");
+        Assert.Equal(2, rules.GetProperty("teamSize").GetInt32());
+        Assert.Equal(240, rules.GetProperty("maxHull").GetInt32());
+        Assert.Equal(35, rules.GetProperty("torpedoDamage").GetInt32());
         await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, ct);
         await app.StopAsync(ct);
     }

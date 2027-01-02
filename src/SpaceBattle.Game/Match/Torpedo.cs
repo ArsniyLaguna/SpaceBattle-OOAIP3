@@ -15,8 +15,7 @@ internal sealed class Torpedo
 
     internal Torpedo(MatchWorld world, SavedProjectile state)
     {
-        if (world.Map.Outside(state.Position) || !double.IsFinite(state.HeadingDegrees))
-            throw new InvalidDataException("Некорректная позиция торпеды.");
+        Guard.Data(!world.Map.Outside(state.Position) && double.IsFinite(state.HeadingDegrees), "Некорректная позиция торпеды.");
         Owner = world.FindShip(state.Owner);
         Position = state.Position;
         HeadingDegrees = state.HeadingDegrees;
@@ -33,10 +32,9 @@ internal sealed class Torpedo
     /// <summary>Торпеда сначала покидает корабли, внутри которых она появилась.</summary>
     public bool CanHit(MatchShip ship, Cell start, double radius)
     {
-        if (!_startingOverlaps.Contains(ship)) return true;
-        if (DistanceSquared(start, ship.Position) <= radius * radius) return false;
-        _startingOverlaps.Remove(ship);
-        return true;
+        if (DistanceSquared(start, ship.Position) > radius * radius)
+            _startingOverlaps.Remove(ship);
+        return !_startingOverlaps.Contains(ship);
     }
 
     private static double DistanceSquared(Cell a, Cell b) =>

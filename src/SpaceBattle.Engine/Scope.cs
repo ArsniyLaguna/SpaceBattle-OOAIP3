@@ -12,9 +12,10 @@ public sealed class Scope(Scope? parent = null)
     public void Register<T>(string name, T value) where T : notnull
     {
         ArgumentNullException.ThrowIfNull(value);
+        var error = $"Зависимость '{name}' не принимает аргументы.";
         Add(name, (_, args) =>
         {
-            if (args.Length != 0) throw new ArgumentException($"Зависимость '{name}' не принимает аргументы.");
+            Guard.Argument(args.Length == 0, error);
             return value;
         });
     }
@@ -29,15 +30,14 @@ public sealed class Scope(Scope? parent = null)
     private void Add(string name, Func<Scope, object?[], object?> resolve)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        if (_sealed) throw new InvalidOperationException("Область уже закрыта для изменений.");
+        Guard.State(!_sealed, "Область уже закрыта для изменений.");
         _values.Add(name, resolve);
     }
 
     public void Seal()
     {
         // Иначе после публикации дочерней области её зависимости можно изменить через родителя.
-        if (parent is not null && !parent._sealed)
-            throw new InvalidOperationException("Сначала закройте для изменений родительскую область.");
+        Guard.State(parent is not { _sealed: false }, "Сначала закройте для изменений родительскую область.");
         _sealed = true;
     }
 
@@ -45,24 +45,22 @@ public sealed class Scope(Scope? parent = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(args);
-        var value = Find(name, this, args);
-        return value is T typed ? typed : throw new InvalidOperationException($"Зависимость '{name}' имеет другой тип.");
+        var resolve = Find(name) ?? throw new KeyNotFoundException($"Зависимость '{name}' не найдена.");
+        var value = resolve(this, args);
+        Guard.Require(value is T, name, static key =>
+            new InvalidOperationException($"Зависимость '{key}' имеет другой тип."));
+        return (T)value;
     }
 
-    private object? Find(string name, Scope requestingScope, object?[] args)
-    {
-        if (_values.TryGetValue(name, out var resolve))
-            return resolve(requestingScope, args);
-        return parent is not null ? parent.Find(name, requestingScope, args)
-            : throw new KeyNotFoundException($"Зависимость '{name}' не найдена.");
-    }
+    private Func<Scope, object?[], object?>? Find(string name) =>
+        _values.GetValueOrDefault(name) ?? parent?.Find(name);
 
     /// <summary>Проверяет тип аргумента фабрики до построения команды.</summary>
     public static T Argument<T>(object?[] args, int index)
     {
         ArgumentNullException.ThrowIfNull(args);
-        if (index < 0 || index >= args.Length || args[index] is not T value)
-            throw new ArgumentException($"Аргумент {index} должен иметь тип {typeof(T).Name}.", nameof(args));
-        return value;
+        Guard.Require((uint)index < (uint)args.Length && args[index] is T, index, static position =>
+            new ArgumentException($"Аргумент {position} должен иметь тип {typeof(T).Name}.", nameof(args)));
+        return (T)args[index]!;
     }
 }

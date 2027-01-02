@@ -33,14 +33,16 @@ public sealed class SimplePilot : IPlayerController
         var delta = Math.IEEERemainder(desired - self.HeadingDegrees, 360);
         var step = Math.IEEERemainder(_rules.TurnDegrees, 360);
         var forward = self.Position.Step(self.HeadingDegrees, _rules.ShipSpeed);
-        bool Clear(Cell end) => end.X >= 0 && end.Y >= 0 && end.X <= _rules.Width - 1 &&
-            end.Y <= _rules.Height - 1 && !observation.Obstacles.Any(point =>
+        bool Clear(Cell end) => end.IsOnMap(_rules.Width, _rules.Height) &&
+            !observation.Obstacles.Any(point =>
                 Geometry.HitFraction(self.Position, end, point, _rules.ShipRadius + _rules.ObstacleRadius).HasValue);
 
-        if ((dx != 0 || dy != 0) && step != 0 && Math.Abs(delta) > Math.Abs(step) / 2)
+        if (target.Position != self.Position && step != 0 && Math.Abs(delta) > Math.Abs(step) / 2)
         {
-            var turn = delta * step > 0 ? PlayerAction.TurnRight : PlayerAction.TurnLeft;
-            var heading = self.HeadingDegrees + (turn == PlayerAction.TurnRight ? step : -step);
+            var (turn, offset) = delta * step > 0
+                ? (PlayerAction.TurnRight, step)
+                : (PlayerAction.TurnLeft, -step);
+            var heading = self.HeadingDegrees + offset;
             // Если после поворота путь перекрыт, сначала обходим препятствие.
             if (canMove && !Clear(self.Position.Step(heading, _rules.ShipSpeed)) && Clear(forward))
                 return PlayerAction.Move;

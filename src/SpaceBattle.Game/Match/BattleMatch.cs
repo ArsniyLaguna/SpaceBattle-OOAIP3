@@ -15,6 +15,7 @@ public sealed partial class BattleMatch
         _components = MatchComposition.Create(rules, obstacles ?? [], meteorPosition);
         SpawnService.Place(_components.World, teamA, teamB);
     }
+    public int TicksPerSecond => _components.World.Rules.TicksPerSecond;
     public int Elapsed => _components.World.Elapsed;
     public MatchResult? Result => _components.Tick.Result;
     public bool Faulted { get; private set; }
@@ -29,10 +30,11 @@ public sealed partial class BattleMatch
         EnsureReady();
         _components.Orders.Submit(player, action);
     }
+    private bool BetweenTicks => !_executing && !Faulted;
+
     private void EnsureReady()
     {
-        if (_executing || Result is not null || Faulted)
-            throw new InvalidOperationException("Матч выполняет такт, завершён или остановлен из-за ошибки.");
+        Guard.State(BetweenTicks && Result is null, "Матч выполняет такт, завершён или остановлен из-за ошибки.");
     }
 
     public IReadOnlyList<GameEvent> Tick()
@@ -41,7 +43,7 @@ public sealed partial class BattleMatch
         _executing = true;
         try
         {
-            _components.World.ClearEvents();
+            _components.World.BeginTick();
             using var currentScope = _components.EnterScope();
             _components.Tick.Run();
             return _components.World.Events();
