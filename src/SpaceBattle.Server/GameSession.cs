@@ -3,6 +3,8 @@ namespace SpaceBattle.Server;
 internal sealed class GameSession
 {
     private BattleMatch _match;
+    private const int EventLimit = 128;
+    private readonly Queue<(int Tick, GameEvent Event)> _events = new();
     private readonly ICheckpoints _store;
     private readonly int _seed;
     private readonly CommandProcessor _queue;
@@ -103,7 +105,12 @@ internal sealed class GameSession
     public Task<object> Observe(Connection link, Request request) =>
         Dispatch(new(this, link, request), ObservationRules, static input =>
             CommandRouter.Reply(new View(input.Session.Id, input.Session._match.Observe(),
-                input.Session._last.GetValueOrDefault(input.Link.Player))));
+                input.Session._last.GetValueOrDefault(input.Link.Player),
+                input.Session.EventsAfter(input.Request.AfterTick))));
+
+    private GameEvent[]? EventsAfter(int? tick) => tick is int after
+        ? _events.Where(entry => entry.Tick > after).Select(entry => entry.Event).ToArray()
+        : null;
 
     public Task<object> Act(Connection link, Request request) =>
         Dispatch(new(this, link, request), AdmissionRules, static input => input.Session.QueueOrder(input.Link, input.Request));
@@ -131,10 +138,16 @@ internal sealed class GameSession
         _ready = false;
         var before = Capture(_pending);
         Intent[] orders = [.. _pending, .. _batch.Select(item => item.Order)];
-        Execute(_match, orders, _last);
+        var events = Execute(_match, orders, _last);
         try
         {
             Commit([], orders);
+            // События откатившегося такта не должны попадать в журнал.
+            foreach (var item in events)
+            {
+                _events.Enqueue((Elapsed, item));
+                if (_events.Count > EventLimit) _events.Dequeue();
+            }
             _writeFailures = 0;
             CompleteBatch(new { queued = Elapsed });
         }
@@ -150,12 +163,13 @@ internal sealed class GameSession
         return true;
     });
 
-    internal static void Execute(BattleMatch match, Intent[] orders, Dictionary<string, Receipt> last)
+    internal static IReadOnlyList<GameEvent> Execute(BattleMatch match, Intent[] orders, Dictionary<string, Receipt> last)
     {
         foreach (var order in orders) match.Submit(order.Player, order.Action);
-        match.Tick();
+        var events = match.Tick();
         foreach (var order in orders)
             last[order.Player] = new(match.Elapsed, order.Action, match.LastRefusal(order.Player));
+        return events;
     }
 
     public async Task Stop()

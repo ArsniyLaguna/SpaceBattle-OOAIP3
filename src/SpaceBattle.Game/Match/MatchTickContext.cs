@@ -33,10 +33,14 @@ internal sealed class MatchTickContext(
         }
     }
 
-    public void RecordResult()
+    public void RecordResult(IReadOnlyList<GameEvent>? savedEvents = null)
     {
-        Result = new MatchResult(world.ScoreA, world.ScoreB,
-            world.Ships.Select(ship => new PlayerResult(ship.Player, ship.Team, ship.Kills, ship.Deaths)).ToList().AsReadOnly());
         world.Log("match-ended", null, default);
+        Result = new MatchResult(world.ScoreA, world.ScoreB,
+            world.Ships.Select(ship => new PlayerResult(ship.Player, ship.Team, ship.Kills, ship.Deaths, ship.LastDeathPosition)).ToList().AsReadOnly())
+        {
+            FinalMeteor = world.LastMeteor?.Tick == Elapsed ? world.LastMeteor : null,
+            FinalEvents = savedEvents?.ToArray() ?? world.Events()
+        };
     }
 }

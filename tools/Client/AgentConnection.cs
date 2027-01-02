@@ -38,10 +38,16 @@ public sealed class AgentConnection : IDisposable
         await _socket.ConnectAsync(uri, limit.Token);
     }
 
-    public async Task<JsonElement> Call(object request)
+    public async Task<JsonElement> Call(object request, bool order = false)
     {
         await _requests.WaitAsync();
-        try { return await SocketRequest.Send(_socket, request, 10000); }
+        // После переноса ответ на приказ ждёт конца паузы и сохранения следующего такта.
+        try { return await SocketRequest.Send(_socket, request, order ? 60000 : 10000); }
+        catch (OperationCanceledException error) when (order)
+        {
+            _socket.Abort();
+            throw new IOException("Подтверждение не получено. Приказ мог выполниться. После входа проверьте me и state.last.", error);
+        }
         catch
         {
             // После потерянного ответа нельзя сопоставлять следующий ответ новому запросу.

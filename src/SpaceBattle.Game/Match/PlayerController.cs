@@ -9,7 +9,10 @@ public sealed record MatchObservation(
     IReadOnlyList<TorpedoState> Torpedoes,
     MatchRules Rules,
     IReadOnlyList<Cell> Obstacles,
-    MatchResult? Result);
+    MatchResult? Result,
+    MeteorImpact? LastMeteor = null);
+
+public sealed record MeteorImpact(int Tick, Cell Center);
 
 public sealed record TorpedoState(string Owner, Cell Position, double HeadingDegrees);
 

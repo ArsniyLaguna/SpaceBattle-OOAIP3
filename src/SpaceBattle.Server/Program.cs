@@ -38,7 +38,11 @@ namespace SpaceBattle.Server
                 await server.Restore();
             }
             catch { await app.DisposeAsync(); throw; }
+            app.UseDefaultFiles();
+            app.UseStaticFiles();
             app.UseWebSockets();
+            app.MapGet("/settings", () => RoomDsl.Menu(rules, options));
+            app.MapGet("/browser", (HttpContext http) => SocketApi.Browser(http, server, options, app.Lifetime.ApplicationStopping));
             app.MapPost("/register", async (HttpContext http) =>
             {
                 http.Response.Headers.CacheControl = "no-store";
@@ -62,14 +66,16 @@ namespace SpaceBattle.Server
         // Имя необязательно: его можно передать в запросе или телом JSON при регистрации.
         private static async Task<string?> RegisterName(HttpContext http)
         {
-            if (http.Request.Query["name"] is { Count: > 0 } query) return query.ToString();
             using var reader = new StreamReader(http.Request.Body);
             var body = await reader.ReadToEndAsync();
+            if (http.Request.Query["name"] is { Count: > 0 } query) return query.ToString();
             if (string.IsNullOrWhiteSpace(body)) return null;
             using var json = JsonDocument.Parse(body);
-            return json.RootElement.ValueKind == JsonValueKind.Object &&
-                json.RootElement.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String
-                    ? name.GetString() : throw new JsonException("Invalid register request");
+            if (json.RootElement.ValueKind != JsonValueKind.Object ||
+                !json.RootElement.TryGetProperty("name", out var name) || name.ValueKind != JsonValueKind.String)
+                throw new JsonException("Invalid register request");
+            try { return name.GetString(); }
+            catch (InvalidOperationException error) { throw new JsonException("Invalid Unicode name", error); }
         }
     }
 }

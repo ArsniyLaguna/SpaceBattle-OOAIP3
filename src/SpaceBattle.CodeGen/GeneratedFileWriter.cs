@@ -11,6 +11,9 @@ internal static class GeneratedFileWriter
             SpecificationFields.Require(files.ContainsKey(name),
                 $"Найден лишний файл генерации: {name}. Удалите его после проверки.");
         }
+        foreach (var name in files.Keys)
+            SpecificationFields.Require(!Directory.Exists(Path.Combine(outputDirectory, name)),
+                $"Вместо файла {name} найден каталог.");
         foreach (var (name, content) in files)
             File.WriteAllText(Path.Combine(outputDirectory, name), content);
     }

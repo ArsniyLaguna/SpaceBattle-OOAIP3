@@ -6,13 +6,13 @@ namespace SpaceBattle.Server;
 
 internal static class AtomicJson
 {
-    internal static void Write<T>(string path, T data)
+    internal static void Write<T>(string path, T data, bool flushToDisk = true)
     {
         var temp = path + ".tmp";
         using (var file = File.Create(temp))
         {
             JsonSerializer.Serialize(file, data);
-            file.Flush(true);
+            file.Flush(flushToDisk);
         }
         File.Move(temp, path, true);
     }
@@ -78,6 +78,7 @@ public sealed class JsonUsers(string directory) : IUserRepository
     {
         lock (_writer)
         {
+            Recheck();
             var active = _data.Active ?? ImmutableDictionary<Guid, string[]>.Empty;
             Guard.Data(!Closed(game) && !active.Values.SelectMany(p => p).Intersect(players).Any(), "Conflicting game");
             Commit(_data with { Active = active.Add(game, [.. players]) });
@@ -88,6 +89,13 @@ public sealed class JsonUsers(string directory) : IUserRepository
     {
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         var data = ReadSnapshot(file);
+        if (data.NeedsRecheck)
+            Console.Error.WriteLine("User database repair deferred until both copies are accessible.");
+        return WithRegistrations(file, data);
+    }
+
+    private static Data WithRegistrations(string file, Data data)
+    {
         foreach (var path in Registrations(file))
         {
             try
@@ -100,7 +108,7 @@ public sealed class JsonUsers(string directory) : IUserRepository
             }
             catch (Exception ex) when (ex is InvalidDataException or JsonException || StorageError.IsTransient(ex))
             {
-                Console.Error.WriteLine($"Registration unavailable: {path} ({ex.Message})");
+                Console.Error.WriteLine($"Registration unavailable ({ex.GetType().Name})");
             }
         }
         Validate(data);
@@ -205,7 +213,6 @@ public sealed class JsonUsers(string directory) : IUserRepository
         try { AtomicJson.Write(ReferenceEquals(selected, primary) ? file + ".bak" : file, selected.Content); }
         catch (Exception ex) when (StorageError.IsTransient(ex))
         {
-            Console.Error.WriteLine($"Repair deferred for {file}: {ex.Message}");
             return selected.Data with { NeedsRecheck = true };
         }
         return selected.Data;
@@ -219,12 +226,7 @@ public sealed class JsonUsers(string directory) : IUserRepository
         try
         {
             var data = ReadPair(file);
-            // Старый формат хранил все результаты и отдельный список отмен.
-            var pending = new HashSet<Guid>(data.Pending);
-            pending.UnionWith(data.Aborted ?? []);
-            pending.UnionWith(data.Results.Keys);
-            var users = data.Users.ToImmutableDictionary(p => p.Key, p => RetainedProfile(Normalized(p.Value), data.Results));
-            var normalized = new Data(users, LastResults(users.Values, data.Results), PendingCleanup: pending, Active: data.Active, Settled: data.Settled, Revision: data.Revision) { NeedsRecheck = data.NeedsRecheck };
+            var normalized = Normalize(data);
             if (!data.NeedsRecheck && (data.Aborted != null || data.Results.Count != normalized.Results.Count))
             {
                 normalized = normalized with { Revision = checked(data.Revision + 1) };
@@ -238,6 +240,16 @@ public sealed class JsonUsers(string directory) : IUserRepository
             Guard.Data(!Registrations(file).Any() && !(Directory.Exists(matches) && Directory.EnumerateFiles(matches, "*.json").Any()), "Missing users.json for active games");
             return new(ImmutableDictionary<string, Profile>.Empty, [], PendingCleanup: []);
         }
+    }
+
+    private static Data Normalize(Data data)
+    {
+        // Старый формат хранил все результаты и отдельный список отмен.
+        var pending = new HashSet<Guid>(data.Pending);
+        pending.UnionWith(data.Aborted ?? []);
+        pending.UnionWith(data.Results.Keys);
+        var users = data.Users.ToImmutableDictionary(p => p.Key, p => RetainedProfile(Normalized(p.Value), data.Results));
+        return new Data(users, LastResults(users.Values, data.Results), PendingCleanup: pending, Active: data.Active, Settled: data.Settled, Revision: data.Revision) { NeedsRecheck = data.NeedsRecheck };
     }
 
     // Один общий итог нужен, пока хотя бы один профиль ссылается на него.
@@ -296,6 +308,7 @@ public sealed class JsonUsers(string directory) : IUserRepository
     {
         lock (_writer)
         {
+            if (_data.Users.Count == 0) Recheck();
             var id = Guid.NewGuid().ToString("N");
             var profile = new Profile(id, initialRating, Name: DisplayName.For(id, name));
             var entry = new Data(ImmutableDictionary<string, Profile>.Empty.Add(tokenHash, profile), []);
@@ -316,6 +329,7 @@ public sealed class JsonUsers(string directory) : IUserRepository
     {
         lock (_writer)
         {
+            Recheck();
             return this.WithProfile(tokenHash, current =>
             {
                 var renamed = current with { Name = DisplayName.For(current.Id, name) };
@@ -337,6 +351,7 @@ public sealed class JsonUsers(string directory) : IUserRepository
     {
         lock (_writer)
         {
+            Recheck();
             this.ProcessGame(game, open: () =>
             {
                 var next = finish(_data);
@@ -386,14 +401,28 @@ public sealed class JsonUsers(string directory) : IUserRepository
                 : profile;
         });
 
+    // Под блокировкой писателя, до расчёта изменений и проверки повторного завершения матча.
+    private void Recheck()
+    {
+        if (!_data.NeedsRecheck) return;
+        var current = ReadPair(_path);
+        if (current.NeedsRecheck)
+            throw new IOException("Cannot safely update the user database until copies agree");
+
+        var latest = WithRegistrations(_path, Normalize(current));
+        var active = latest.Active ?? ImmutableDictionary<Guid, string[]>.Empty;
+        if (latest.Revision < _data.Revision ||
+            active.Count != ActiveGames.Count ||
+            ActiveGames.Any(pair => !active.TryGetValue(pair.Key, out var roster) || !pair.Value.SequenceEqual(roster)) ||
+            _data.Users.Any(pair => latest.Users.GetValueOrDefault(pair.Key)?.Id != pair.Value.Id) ||
+            !(_data.Settled ?? []).IsSubsetOf(latest.Settled ?? []))
+            throw new IOException("User database conflicts with live server state. Restart after checking storage.");
+
+        _data = latest;
+    }
+
     private void Commit(Data next)
     {
-        if (_data.NeedsRecheck)
-        {
-            var current = ReadPair(_path);
-            if (current.NeedsRecheck || current.Revision != _data.Revision)
-                throw new IOException("Cannot safely update the user database until copies agree");
-        }
         next = next with { Revision = checked(_data.Revision + 1), NeedsRecheck = false };
         Validate(next);
         WritePair(_path, next);
@@ -408,7 +437,7 @@ public sealed class JsonUsers(string directory) : IUserRepository
                 File.Delete(path);
             }
         }
-        catch (Exception ex) when (StorageError.IsTransient(ex)) { Console.Error.WriteLine(ex.Message); }
+        catch (Exception ex) when (StorageError.IsTransient(ex)) { Console.Error.WriteLine($"Registration cleanup deferred ({ex.GetType().Name})"); }
     }
 
     private static void WritePair(string path, Data data)
@@ -423,6 +452,6 @@ public sealed class JsonUsers(string directory) : IUserRepository
         File.Move(staged, path, true);
         try { File.Move(path + ".bak.next", path + ".bak", true); }
         catch (Exception ex) when (StorageError.IsTransient(ex))
-        { Console.Error.WriteLine($"Missing backup for {path}: {ex.Message}"); }
+        { Console.Error.WriteLine($"Missing database backup ({ex.GetType().Name})"); }
     }
 }

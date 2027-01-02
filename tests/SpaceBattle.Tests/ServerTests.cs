@@ -276,6 +276,12 @@ public sealed partial class ServerTests : IDisposable
         using var oversized = await client.PostAsync(address + "/register",
             new StringContent(new string(' ', 4097), Encoding.UTF8, "application/json"), ct);
         Assert.Equal(System.Net.HttpStatusCode.RequestEntityTooLarge, oversized.StatusCode);
+        using var tooLargeWithName = await client.PostAsync(address + "/register?name=Pilot",
+            new StringContent(new string(' ', 4097)), ct);
+        Assert.Equal(System.Net.HttpStatusCode.RequestEntityTooLarge, tooLargeWithName.StatusCode);
+        using var brokenName = await client.PostAsync(address + "/register",
+            new StringContent("""{"name":"\uD800"}"""), ct);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, brokenName.StatusCode);
         var uri = new Uri(address.Replace("http:", "ws:") + "/play");
         using var invalid = new ClientWebSocket();
         await Assert.ThrowsAsync<WebSocketException>(() => invalid.ConnectAsync(uri, ct));
@@ -294,6 +300,7 @@ public sealed partial class ServerTests : IDisposable
         Assert.Contains("invalid-json", await Call("""{"op":"act","action":1}"""));
         Assert.Contains("no-game", await Call("""{"op":"act","action":"fire"}"""));
         Assert.Contains("invalid-json", await Call("""{"op":"act","action":"TurnRight, Fire"}"""));
+        Assert.Contains("invalid-json", await Call("""{"op":"create","size":2,"rules":{"meteorShape":"Square, Circle"}}"""));
         Assert.Contains("rating", await Call("""{"op":"me"}"""));
         Assert.Contains("invalid-json", await Call("""{"op":"create","size":2,"rules":{"ticksPerSecond":8}}"""));
         Assert.Contains("invalid-rules", await Call("""{"op":"create","size":2,"rules":{"maxHull":0}}"""));

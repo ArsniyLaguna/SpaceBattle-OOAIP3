@@ -71,25 +71,26 @@ public sealed class JsonCheckpoints : ICheckpoints
         {
             var slot = NextSlot(id, current, 0);
             var snapshot = SnapshotEnvelope.Pack(capture());
-            AtomicJson.Write(Slot(id, slot), snapshot);
+            AtomicJson.Write(Slot(id, slot), snapshot, flushToDisk: false);
             journal = journal.Rotate(current.Digest);
             // До первого оборота второй копией служит реплика начального мира.
             if (current.PreviousDigest() == null) File.Delete(Replica(id));
             current = current with { Slot = slot, Digest = snapshot.Digest };
         }
-        Publish(id, current.WithJournal(journal));
+        // Такт подтверждаем после замены файла. Физическую запись планирует ОС.
+        Publish(id, current.WithJournal(journal), flushToDisk: false);
         if (_timing?.IsEnabled(LogLevel.Debug) == true)
             _timing.LogDebug("storage {Kind} {ElapsedUs}", rotate ? "snapshot" : "journal",
                 (long)Stopwatch.GetElapsedTime(started).TotalMicroseconds);
     }
 
-    private void Publish(Guid id, CheckpointCommit commit)
+    private void Publish(Guid id, CheckpointCommit commit, bool flushToDisk = true)
     {
         // После фиксации нельзя ни откатиться к старому маркеру, ни ответить отказом.
         var backup = Backup(id);
         File.Delete(backup);
-        AtomicJson.Write(Manifest(id), commit);
-        try { AtomicJson.Write(backup, commit); }
+        AtomicJson.Write(Manifest(id), commit, flushToDisk);
+        try { AtomicJson.Write(backup, commit, flushToDisk); }
         catch (Exception ex) when (StorageError.IsTransient(ex))
         {
             Console.Error.WriteLine($"Checkpoint {id} committed without backup marker: {ex.Message}");

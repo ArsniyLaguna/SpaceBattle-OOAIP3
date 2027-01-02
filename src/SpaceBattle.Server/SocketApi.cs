@@ -8,7 +8,7 @@ public static class SocketApi
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
-        Converters = { new PlayerActionConverter(), new JsonStringEnumConverter(allowIntegerValues: false) }
+        Converters = { new SingleNameConverter<PlayerAction>(), new SingleNameConverter<MeteorShape>(), new JsonStringEnumConverter(allowIntegerValues: false) }
     };
 
     private static Task<Connection?> Authenticate(HttpRequest request, MatchServer server)
@@ -27,9 +27,43 @@ public static class SocketApi
         try { link = await Authenticate(http.Request, server); }
         catch (QueueUnavailableException) { http.Response.StatusCode = 503; return; }
         if (link == null) { http.Response.StatusCode = 401; return; }
+        await Serve(http, server, options, stopping, link, null);
+    }
+
+    // Браузер передаёт токен первым текстовым сообщением, без URL и cookie.
+    public static async Task Browser(HttpContext http, MatchServer server, ServerOptions options, CancellationToken stopping)
+    {
+        if (!http.WebSockets.IsWebSocketRequest) { http.Response.StatusCode = 400; return; }
+        using var socket = await http.WebSockets.AcceptWebSocketAsync();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stopping, http.RequestAborted);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        var token = new byte[64];
+        var used = 0;
         try
         {
-            using var socket = await http.WebSockets.AcceptWebSocketAsync();
+            WebSocketReceiveResult frame;
+            do
+            {
+                frame = await socket.ReceiveAsync(new ArraySegment<byte>(token, used, token.Length - used), timeout.Token);
+                if (frame.MessageType != WebSocketMessageType.Text) return;
+                used += frame.Count;
+            } while (!frame.EndOfMessage && used < token.Length);
+            if (!frame.EndOfMessage || used != token.Length) return;
+            var link = await server.Connect(System.Text.Encoding.ASCII.GetString(token));
+            if (link == null) return;
+            await Serve(http, server, options, stopping, link, socket);
+        }
+        catch (WebSocketException) { }
+        catch (OperationCanceledException) { }
+        catch (QueueUnavailableException) { }
+    }
+
+    private static async Task Serve(HttpContext http, MatchServer server, ServerOptions options,
+        CancellationToken stopping, Connection link, WebSocket? browser)
+    {
+        try
+        {
+            using var socket = browser ?? await http.WebSockets.AcceptWebSocketAsync();
             using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted, stopping, link.ClosedToken);
             var buffer = new byte[options.MessageBytes];
             while (!link.Closed)
@@ -72,9 +106,13 @@ public static class SocketApi
     {
         try
         {
-            var request = JsonSerializer.Deserialize<Request>(message.Span, Json) ?? throw new JsonException();
+            var request = message.Span.StartsWith("create\n"u8)
+                ? RoomDsl.Parse(new System.Text.UTF8Encoding(false, true).GetString(message.Span[7..]))
+                : JsonSerializer.Deserialize<Request>(message.Span, Json) ?? throw new JsonException();
             return await server.Send(link, request);
         }
+        catch (Exception error) when (error is FormatException or OverflowException or System.Text.DecoderFallbackException)
+        { return new Failure("invalid-dsl"); }
         catch (JsonException) { return new Failure("invalid-json"); }
         catch (QueueUnavailableException) { return new Failure("busy"); }
     }

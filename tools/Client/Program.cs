@@ -6,7 +6,7 @@ using SpaceBattle.Client;
 Console.OutputEncoding = new UTF8Encoding(false);
 try { return await Run(args); }
 catch (Exception error) when (error is HttpRequestException or WebSocketException or IOException or
-    OperationCanceledException or ArgumentException or FormatException or JsonException or InvalidOperationException)
+    InvalidDataException or UnauthorizedAccessException or OperationCanceledException or ArgumentException or FormatException or JsonException or InvalidOperationException)
 {
     Console.Error.WriteLine("Ошибка клиента: " + error.Message);
     return 1;
@@ -42,16 +42,26 @@ static async Task<int> Run(string[] args)
     }
     if (string.IsNullOrWhiteSpace(token))
     {
-        token = await AgentConnection.Register(endpoint, name);
         if (tokenFile != null)
         {
             // Не перезаписываем существующие учётные данные, не печатаем секрет.
             var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
             if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
             await using var file = new FileStream(tokenFile, options);
+            try { token = await AgentConnection.Register(endpoint, name); }
+            catch
+            {
+                await file.DisposeAsync();
+                File.Delete(tokenFile);
+                throw;
+            }
             await file.WriteAsync(Encoding.UTF8.GetBytes(token));
         }
-        else Console.Error.WriteLine("Токен только в памяти. Для повторного входа используйте --token-file PATH.");
+        else
+        {
+            token = await AgentConnection.Register(endpoint, name);
+            Console.Error.WriteLine("Токен только в памяти. Для повторного входа используйте --token-file PATH.");
+        }
     }
     using var connection = new AgentConnection();
     await connection.Connect(endpoint, token);
@@ -63,7 +73,9 @@ static async Task<int> Run(string[] args)
             JsonElement request;
             try { request = JsonSerializer.Deserialize<JsonElement>(line); }
             catch (JsonException) { Console.WriteLine("{\"error\":\"invalid-json\"}"); continue; }
-            Console.WriteLine((await connection.Call(request)).GetRawText());
+            var order = request.ValueKind == JsonValueKind.Object && request.TryGetProperty("op", out var op)
+                && op.ValueKind == JsonValueKind.String && op.ValueEquals("act");
+            Console.WriteLine((await connection.Call(request, order)).GetRawText());
         }
         return 0;
     }
@@ -123,7 +135,7 @@ static async Task<int> Run(string[] args)
         var action = named ?? Decide(view, player);
         var tick = view.GetProperty("state").GetProperty("elapsed").GetInt32() + 1;
         var game = view.GetProperty("game");
-        var reply = await connection.Call(new { op = "act", game, tick, action = action.ToString() });
+        var reply = await connection.Call(new { op = "act", game, tick, action = action.ToString() }, order: true);
         var order = new OrderConfirmation(game.GetGuid(), tick, action.ToString());
         if (!order.Queued(reply)) { Show(reply); return false; }
         Show(reply);
@@ -163,7 +175,8 @@ static PlayerActionName Decide(JsonElement view, string player)
     var state = view.GetProperty("state");
     var me = state.GetProperty("players").EnumerateArray().First(p => p.GetProperty("player").GetString() == player);
     if (me.GetProperty("ammo").GetInt32() >= state.GetProperty("rules").GetProperty("ammoPerShot").GetInt32()) return PlayerActionName.Fire;
-    if (me.GetProperty("supplyReadyAt").GetInt32() <= state.GetProperty("elapsed").GetInt32())
+    if (me.GetProperty("deliveryAt").ValueKind == JsonValueKind.Null &&
+        me.GetProperty("supplyReadyAt").GetInt32() <= state.GetProperty("elapsed").GetInt32())
         return PlayerActionName.RequestSupply;
     return PlayerActionName.TurnRight;
 }

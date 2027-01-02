@@ -13,7 +13,8 @@ public sealed record Settings(MatchRules Rules, IReadOnlyList<Cell> Obstacles, s
 public sealed record RoomInfo(Guid Id, int Count, Settings Settings);
 public sealed record Intent(string Player, PlayerAction Action);
 public sealed record Receipt(int Tick, PlayerAction Action, string? Refusal);
-public sealed record View(Guid Game, MatchObservation State, Receipt? Last);
+public sealed record View(Guid Game, MatchObservation State, Receipt? Last,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GameEvent[]? Events = null);
 public sealed record NewGame(Guid Id, Settings Settings, string[] Players, int Seed);
 public sealed record Checkpoint(Guid Id, int Seed, MatchSnapshot State, Dictionary<string, Receipt> Last,
     Intent[]? Pending = null);
@@ -22,7 +23,7 @@ public sealed record Failure(string Error);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record Request(string Op, Guid? Room = null, int? Size = null,
-    PlayerAction? Action = null, Guid? Game = null, int? Tick = null, RoomRules? Rules = null);
+    PlayerAction? Action = null, Guid? Game = null, int? Tick = null, RoomRules? Rules = null, int? AfterTick = null);
 
 public interface IUserRepository
 {

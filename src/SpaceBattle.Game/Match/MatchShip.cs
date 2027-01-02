@@ -23,6 +23,7 @@ internal sealed class MatchShip
     public int Fuel { get; private set; }
     public int Ammo { get; private set; }
     public int Kills { get; private set; }
+    public Cell? LastDeathPosition { get; private set; }
     public int Deaths { get; private set; }
     public int? DeliveryAt { get; private set; }
     public int SupplyReadyAt { get; private set; }
@@ -35,7 +36,7 @@ internal sealed class MatchShip
         return false;
     }
 
-    public PlayerState State() => new(Player, Team, Position, Spawn, HeadingDegrees, Hull, Fuel, Ammo, Kills, Deaths, DeliveryAt, SupplyReadyAt);
+    public PlayerState State() => new(Player, Team, Position, Spawn, HeadingDegrees, Hull, Fuel, Ammo, Kills, Deaths, DeliveryAt, SupplyReadyAt, LastDeathPosition);
     internal void Restore(PlayerState state)
     {
         const string invalid = "Некорректное состояние корабля.";
@@ -51,6 +52,7 @@ internal sealed class MatchShip
         Ammo = state.Ammo;
         Kills = state.Kills;
         Deaths = state.Deaths;
+        LastDeathPosition = state.LastDeathPosition;
         DeliveryAt = state.DeliveryAt;
         SupplyReadyAt = state.SupplyReadyAt;
     }
@@ -115,6 +117,7 @@ internal sealed class MatchShip
 
     public void RegisterDeath(int time)
     {
+        LastDeathPosition = Position;
         Deaths++;
         if (DeliveryAt.HasValue) StartCooldown(time);
     }

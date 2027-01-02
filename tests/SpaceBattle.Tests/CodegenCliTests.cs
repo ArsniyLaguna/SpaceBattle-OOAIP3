@@ -44,6 +44,21 @@ public sealed class CodegenCliTests
     }
 
     [Fact]
+    public void DirectoryInPlaceOfLastFileRejectsGenerationBeforeWriting()
+    {
+        var root = AppContext.BaseDirectory;
+        var output = Directory.CreateTempSubdirectory();
+        try
+        {
+            output.CreateSubdirectory("MatchPipeline.g.cs");
+            var result = Run(Path.Combine(root, "templates"), output.FullName, Path.Combine(root, "codegen", "actions.json"));
+            Assert.Equal(1, result.ExitCode);
+            Assert.Empty(output.GetFiles());
+        }
+        finally { output.Delete(true); }
+    }
+
+    [Fact]
     public void CliReportsMissingArguments()
     {
         var result = Run();

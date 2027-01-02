@@ -18,6 +18,7 @@ internal sealed class MatchWorld
     private readonly int[] _scores = new int[2];
     public int ScoreA => _scores[0];
     public int ScoreB => _scores[1];
+    public MeteorImpact? LastMeteor { get; set; }
     public int Elapsed { get; private set; }
     internal void Restore(MatchSnapshot state)
     {
@@ -25,6 +26,7 @@ internal sealed class MatchWorld
             state.Elapsed <= Rules.Ticks(Rules.Duration) && state.Players.Length == _ships.Count, "Некорректное состояние матча.");
         foreach (var player in state.Players) FindShip(player.Player).Restore(player);
         Elapsed = state.Elapsed;
+        LastMeteor = state.LastMeteor;
         _scores[0] = state.ScoreA;
         _scores[1] = state.ScoreB;
     }
